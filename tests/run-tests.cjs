@@ -339,6 +339,47 @@ test('Plain variants preserve reference logo anchors and model 4 has room for a 
  }
  const o={...order(),model:models[3]},asset=fixtureLogo('logo-wide.jpg'),im=P.artwork(o,{}, {[P.logoKey(o)]:asset}).shapes.find(p=>p.type==='image');assert.equal(im.w,15.4);
 });
+test('New sheets center their logos inside the actual logo field',async()=>{
+ const rows=[3,8,4,9,5,10].map(number=>({...order('ALIGNED-'+number),model:models[number-1],logo:'ALIGNMENT TEST'}));
+ const portrait={data:'data:image/png;base64,'+fs.readFileSync(root+'/tests/fixtures/logo-portrait.png').toString('base64'),width:240,height:640};
+ const near=(actual,expected)=>assert(Math.abs(actual-expected)<1e-8,`${actual} differs from ${expected}`);
+ const imageOf=item=>item.art.shapes.find(shape=>shape.type==='image');
+ for(const logo of [fixtureLogo(),fixtureLogo('logo-wide.jpg'),portrait]){
+  const assets={[P.logoKey(rows[0])]:logo};
+  for(const tagHeight of [16,20.4,40]){
+   const cfg=P.currentSettings({tagHeight},true),job=P.createJob(rows,cfg,assets);
+   const preview=P.plan(rows,cfg,assets,true);
+   const saved=P.plan(job.orders,job.settings,P.jobAssets(job),false,job.engine);
+   const items=saved.pages.flat(),images=items.map(imageOf);
+   assert.deepEqual(images,preview.pages.flat().map(imageOf));
+   for(const [index,image] of images.entries()){
+    const {shapes}=items[index].art;
+    const black=shapes.find(shape=>shape.type==='rect'&&shape.fill==='#000000');
+    const divider=shapes.find(shape=>shape.type==='line'&&shape.x===shape.x2);
+    const left=black.x-(black.line||0)/2,right=divider?divider.x-divider.line/2:20.7;
+    near(image.x-left,right-image.x-image.w);
+    near(image.y+image.h/2,tagHeight/2);
+    near(image.w/image.h,logo.width/logo.height);
+    assert(image.x-left>1.45&&image.y>=2.9);
+    assert(image.x+image.w<20.7);
+   }
+   for(const index of [0,2,4]){
+    const a=images[index],b=images[index+1];
+    near(a.w,b.w);near(a.h,b.h);near(a.y,b.y);
+   }
+   if(tagHeight===20.4){
+    const pdf=await PDFLib.PDFDocument.load(await P.pdf(job));
+    assert.equal(pdf.getPageCount(),1);
+   }
+  }
+ }
+});
+test('Previous aligned logo sheets keep their original positions on replay',()=>{
+ const o={...order(),model:models[9],logo:'TEST LOGO'};
+ const options=P.settings({logoPlacement:'aligned-v1'});
+ const logo=P.artwork(o,options,{[P.logoKey(o)]:fixtureLogo()}).shapes.find(shape=>shape.type==='image');
+ assert.equal(logo.x+logo.w/2,10.2);
+});
 test('All archived v13.8.11 and v13.8.12 models retain the original geometry',()=>{
  for(const f of JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/legacy-logo-geometry-v13.8.12.json'),'utf8'))){
   const o={...order(),name:'PATRIAH, S.Pd.I',model:models[f.model-1]},a=P.artwork(o,{}, {[P.logoKey(o)]:{omit:true}},false,f.engine);

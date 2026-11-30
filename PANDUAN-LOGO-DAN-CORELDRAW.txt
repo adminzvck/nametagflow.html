@@ -1,5 +1,6 @@
 PANDUAN LOGO V13.8.14
-Geometri sama dengan v13.8.13; contoh PDF v13.8.13 tetap berlaku.
+Pembaruan posisi logo berlaku pada lembar baru. Riwayat cetak memakai
+pengaturan pada saat masing-masing lembar dibuat.
 
 2. ENAM MODEL BERLOGO
 Model 3  : lis, logo kiri, nama kanan.
@@ -9,23 +10,27 @@ Model 8  : polos, logo kiri, nama kanan.
 Model 9  : polos, logo kiri, nama dan NIP kanan.
 Model 10 : polos, kolom logo kiri, nama dan NIP kanan, garis T menyambung.
 
-Posisi logo mengacu pada tepi luar nametag. Model polos tidak lagi menggeser
-logo ke kiri hanya karena tidak memakai lis. Ruang model 4/9 disesuaikan
-untuk lambang yang melebar; model 5/10 menampung logo tinggi/perisai.
-Gambar tetap mengikuti rasio aslinya dan berada di tengah secara vertikal.
+Logo berada tepat di tengah bidang logo kiri, dengan jarak kiri-kanan dan
+atas-bawah yang seimbang. Batas kanan bidang adalah awal area teks untuk
+model 3/4/8/9 dan sisi kiri garis pemisah untuk model 5/10. Desain lis dan
+polos memakai tepi bidang hitam masing-masing. Ukuran logo berpasangan
+sama. Pada ukuran 80,4 × 20,4 mm, batas area model
+3/8 adalah 12,6 × 13,2 mm, model 4/9 adalah 14,4 × 14 mm, dan model 5/10
+adalah 11,4 × 14,4 mm. Area mengecil pada nametag yang lebih pendek.
+Gambar disesuaikan secara proporsional dan terpusat pada area tersebut.
 Nama dibatasi maksimal 55 mm. Garis model 5/10 mencapai garis vertikal dan
 tepi kanan bidang hitam. Ketebalan garis model 9 mengikuti contoh 0,5 mm.
 
 3. LOGO YANG DIGUNAKAN
 - Unggah logo pesanan PNG/JPG maksimal 5 MB. Logo tidak dipilih otomatis
   berdasarkan nomor model; gunakan logo yang sesuai dengan pesanan.
-- Untuk hasil di latar hitam, PNG transparan tanpa ruang kosong berlebih
-  di sekeliling gambar paling mudah diposisikan sesuai referensi.
-- Latar putih atau ruang kosong dalam file ikut tampil. Aplikasi menjaga
-  isi gambar, warna dan rasio; tidak menggambar ulang atau menghapus latar.
+- Gunakan PNG transparan untuk hasil menyatu dengan bidang hitam. Saat
+  memilih PNG baru, aplikasi memangkas margin yang sepenuhnya transparan.
+- Latar putih dalam PNG/JPG tetap ikut tampil. Untuk menerapkan pemangkasan
+  pada logo tersimpan, pilih ulang file PNG transparannya.
 - Minimal 150 dpi pada ukuran cetak, disarankan 300 dpi atau lebih.
-- Contoh PDF menggunakan logo biru/emas dari Corel. Model 5/10 pada contoh
-  memakai logo biru untuk memperlihatkan susunannya; logo dapat diganti.
+- Contoh lama v13.8.13 menunjukkan susunan sebelumnya. Gunakan PDF acuan
+  terbaru untuk melihat posisi tengah bidang logo.
 
 4. FONT DAN PDF
 - Nama tanpa NIP: Arial Bold, 28 pt, lebar awal 70%.

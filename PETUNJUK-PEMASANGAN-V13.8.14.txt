@@ -5,7 +5,7 @@ dan dialog cetak. Backend tetap v13.8.12.
 
 CARA MEMASANG
 1. Unduh backup perangkat lewat Backup & draf sebelum mengganti file web.
-2. Ekstrak ZIP lalu buka folder NametagFlow-v13.8.14-LENGKAP.
+2. Ekstrak ZIP lalu buka folder nametagflow.html-main.
 3. Unggah isi folder aplikasi ke lokasi GitHub Pages yang sama.
    Pastikan index.html berada pada folder sumber Pages, bukan di dalam
    folder versi tambahan. Unggah semua file aplikasi agar modul seragam.
@@ -25,11 +25,11 @@ PERBAIKAN
 - Kesalahan karakter font ditampilkan dengan pesan yang dapat dibaca.
 
 DESAIN DAN DATA
-- Semua 10 model tetap memakai geometri v13.8.13.
+- Lembar baru memusatkan logo di kolom kiri pada model 3/4/5/8/9/10.
 - Nama tanpa NIP: Arial Bold 28 pt, lebar awal 70%.
 - Nama dengan NIP: Swis721 BT Bold 21 pt, lebar awal 70%.
 - NIP / jabatan: Swis721 BT Bold 13 pt, lebar awal 79%.
-- Logo model 3/4/5/8/9/10, garis T, dan kurva PDF mengikuti v13.8.13.
+- Logo dimasukkan secara proporsional. Garis T dan kurva PDF mengikuti v13.8.13.
 - Riwayat cetak lama mempertahankan engine dan desainnya.
 - Pengaturan yang sudah terlanjur berubah oleh pembaruan sebelumnya tidak
   dapat ditebak ulang; atur ulang nilainya jika sebelumnya memakai setelan khusus.
@@ -39,7 +39,7 @@ DESAIN DAN DATA
 LAPORAN DAN CONTOH
 LAPORAN-AUDIT-V13.8.14.txt menjelaskan temuan dan batas pemeriksaan.
 tests/HASIL-UJI-V13.8.14.txt memuat ringkasan 146 pengujian yang lulus.
-Contoh PDF v13.8.13 tetap relevan karena geometri cetak tidak berubah:
+Contoh PDF v13.8.13 mengarsipkan posisi logo lama:
   Panduan-6-Model-Logo-v13.8.13.pdf
   Contoh-6-Model-Logo-v13.8.13.pdf
   Perbandingan-Kurva-v13.8.13.pdf

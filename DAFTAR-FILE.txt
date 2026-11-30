@@ -1,6 +1,7 @@
 NAMETAGFLOW V13.8.14 - DAFTAR FILE
 
 00-BACA-DULU.txt
+acuan-model-13.8.14.png
 COBA-CETAK.html
 CONTOH-LAMA.txt
 Contoh-6-Model-Logo-v13.8.13.pdf

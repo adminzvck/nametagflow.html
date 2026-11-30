@@ -159,7 +159,7 @@ function authModal(){
  };
 }
 function options(values,value){const list=[...values];if(value&&!list.includes(value))list.unshift(value);return '<option value="">Pilih…</option>'+list.map(v=>`<option ${v===value?'selected':''} value="${C.esc(v)}">${C.esc(v)}</option>`).join('');}
-function modelGuide(){return `<details class="model-guide"><summary>Lihat gambar acuan 10 model</summary><img src="${C.CATALOG_IMAGE}" alt="Katalog asli John Store: Model 1 sampai 10" loading="lazy"><p>Model 1–5: lis luar. Model 6–10: tanpa lis luar. Model 5 dan 10: garis vertikal pembatas logo. Istilah Line pada pilihan model berarti garis vertikal tersebut.</p></details>`;}
+function modelGuide(){return `<details class="model-guide"><summary>Lihat gambar acuan 10 model</summary><img src="${C.CATALOG_IMAGE}" alt="Acuan desain John Store untuk model 1 sampai 10" loading="lazy"><p>Model 1–5: lis luar. Model 6–10: tanpa lis luar. Model 5 dan 10: garis vertikal pembatas logo. Istilah Line pada pilihan model berarti garis vertikal tersebut.</p></details>`;}
 function modelSample(model,large=false){
  const n=C.modelNumber(model);if(!n||n>10)return '<span class="model-missing">Pilih model 1–10 untuk melihat contoh.</span>';
  const x=n<=5?210:499,y=[164,231,299,366,433][(n-1)%5];

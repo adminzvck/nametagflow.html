@@ -2,6 +2,7 @@
 (function(root){
 'use strict';
 const C=root.NFCore,F=root.NFPrintFont,L=root.NFLocalFonts,BUILD='13.8.14',MM=72/25.4;
+const ALIGNED_LOGO_PLACEMENT='aligned-v1',CENTERED_LOGO_PLACEMENT='centered-v2',BLACK_FIELD_INSET=2.075;
 const LEGACY_DEFAULTS={pageWidth:210,pageHeight:290,tagWidth:80.4,tagHeight:20.4,margin:8,gapX:3,gapY:2,nameHeight:7.5,nameNipHeight:5.4,nipHeight:3.1,shortSpacing:.8,condense:.62,cropMarks:true,layoutMode:'grid',designVersion:'13.6'};
 const V13_7_DEFAULTS={pageWidth:210,pageHeight:290,tagWidth:80.4,tagHeight:20.4,margin:11.85,gapX:.85,gapY:.25,nameHeight:7.5,nameNipHeight:5.4,nipHeight:3.1,shortSpacing:2.4,condense:.86,cropMarks:false,layoutMode:'corel29',designVersion:'13.7'};
 const V13_8_DEFAULTS={pageWidth:210,pageHeight:290,tagWidth:80.4,tagHeight:20.4,margin:11.85,gapX:.85,gapY:.25,nameHeight:6.771,nameNipHeight:5.294,nipHeight:3.290,shortSpacing:2.734,condense:1,cropMarks:false,layoutMode:'corel29',designVersion:'13.8.2'};
@@ -24,7 +25,7 @@ const ranges={pageWidth:[100,1000],pageHeight:[100,1000],tagWidth:[40,150],tagHe
 function engineProfile(engine=BUILD){const v=String(engine||BUILD).split('.').map(Number),major=v[0]||0,minor=v[1]||0;if(major<13||(major===13&&minor<7))return 'legacy';if(major===13&&minor<8)return 'v13_7';return 'current';}
 function legacyEngine(engine){return engineProfile(engine)==='legacy';}
 function settings(input={},engine=BUILD){const profile=engineProfile(engine),base=profile==='legacy'?LEGACY_DEFAULTS:profile==='v13_7'?V13_7_DEFAULTS:nativeFontEngine(engine)?(boldFontEngine(engine)?(referenceWidthEngine(engine)?(swisBoldEngine(engine)?(exactCurveEngine(engine)?(engine==='13.8.13'?V13_8_13_DEFAULTS:DEFAULTS):V13_8_12_DEFAULTS):V13_8_11_DEFAULTS):V13_8_10_DEFAULTS):V13_8_6_DEFAULTS):V13_8_DEFAULTS,s={...base,...input};if(!referenceWidthEngine(engine))s.nameWidthScale=1;if(!swisBoldEngine(engine)){s.nameNipWidthScale=1;s.nipWidthScale=1;}s.layoutMode=profile==='legacy'?'grid':(s.layoutMode==='grid'?'grid':'corel29');s.designVersion=base.designVersion;for(const [key,[min,max]] of Object.entries(ranges)){s[key]=Number(s[key]);if(!Number.isFinite(s[key])||s[key]<min||s[key]>max)throw new Error(key.endsWith('WidthScale')?'Lebar tulisan harus 40–100%.':'Ukuran '+key+' harus '+min+'–'+max+(key==='condense'?'':' mm')+'.');}s.cropMarks=!!s.cropMarks;grid(s);return s;}
-function currentSettings(input={}){if(!input||!Object.keys(input).length)return settings(DEFAULTS);const migrated={...input,designVersion:DEFAULTS.designVersion},oldDesign=input.designVersion!==DEFAULTS.designVersion;for(const key of Object.keys(DEFAULTS)){if(key==='designVersion')continue;const value=input[key];if(value===undefined)continue;if(oldDesign&&engineProfile(input.designVersion||'13.6')!=='current'&&(value===V13_7_DEFAULTS[key]||value===LEGACY_DEFAULTS[key]))migrated[key]=DEFAULTS[key];}/* New jobs adopt the current typography; saved jobs keep their original engine and settings. */if(oldDesign&&!referenceWidthEngine(input.designVersion||'0'))Object.assign(migrated,{nameHeight:DEFAULTS.nameHeight,nameNipHeight:DEFAULTS.nameNipHeight,nipHeight:DEFAULTS.nipHeight,shortSpacing:DEFAULTS.shortSpacing,condense:DEFAULTS.condense,nameWidthScale:DEFAULTS.nameWidthScale});if(oldDesign&&!swisBoldEngine(input.designVersion||'0'))Object.assign(migrated,{nameNipHeight:DEFAULTS.nameNipHeight,nipHeight:DEFAULTS.nipHeight,nameNipWidthScale:DEFAULTS.nameNipWidthScale,nipWidthScale:DEFAULTS.nipWidthScale});if(!Object.prototype.hasOwnProperty.call(input,'layoutMode'))Object.assign(migrated,{layoutMode:DEFAULTS.layoutMode,margin:DEFAULTS.margin,gapX:DEFAULTS.gapX,gapY:DEFAULTS.gapY});return settings(migrated);}
+function currentSettings(input={},alignLogos=false){const logoSettings=alignLogos?{logoPlacement:CENTERED_LOGO_PLACEMENT}:{};if(!input||!Object.keys(input).length)return settings({...DEFAULTS,...logoSettings});const migrated={...input,...logoSettings,designVersion:DEFAULTS.designVersion},oldDesign=input.designVersion!==DEFAULTS.designVersion;for(const key of Object.keys(DEFAULTS)){if(key==='designVersion')continue;const value=input[key];if(value===undefined)continue;if(oldDesign&&engineProfile(input.designVersion||'13.6')!=='current'&&(value===V13_7_DEFAULTS[key]||value===LEGACY_DEFAULTS[key]))migrated[key]=DEFAULTS[key];}/* New jobs adopt the current typography; saved jobs keep their original engine and settings. */if(oldDesign&&!referenceWidthEngine(input.designVersion||'0'))Object.assign(migrated,{nameHeight:DEFAULTS.nameHeight,nameNipHeight:DEFAULTS.nameNipHeight,nipHeight:DEFAULTS.nipHeight,shortSpacing:DEFAULTS.shortSpacing,condense:DEFAULTS.condense,nameWidthScale:DEFAULTS.nameWidthScale});if(oldDesign&&!swisBoldEngine(input.designVersion||'0'))Object.assign(migrated,{nameNipHeight:DEFAULTS.nameNipHeight,nipHeight:DEFAULTS.nipHeight,nameNipWidthScale:DEFAULTS.nameNipWidthScale,nipWidthScale:DEFAULTS.nipWidthScale});if(!Object.prototype.hasOwnProperty.call(input,'layoutMode'))Object.assign(migrated,{layoutMode:DEFAULTS.layoutMode,margin:DEFAULTS.margin,gapX:DEFAULTS.gapX,gapY:DEFAULTS.gapY});return settings(migrated);}
 function grid(s){if(s.layoutMode==='corel29'){const cols=2,rows=Math.floor((s.pageHeight-s.margin+s.gapY+1e-8)/(s.tagHeight+s.gapY)),mainWidth=cols*s.tagWidth+s.gapX,center=(s.pageWidth-mainWidth)/2,shift=Math.max(0,s.tagHeight/2-.2),left=center+shift,sideLeft=left-s.tagHeight-.4,sideTop=s.margin+26.55,sideGap=.18,sideCount=sideLeft>=0?Math.max(0,Math.floor((s.pageHeight-sideTop+sideGap+1e-8)/(s.tagWidth+sideGap))):0;if(rows<1||left<0||left+mainWidth>s.pageWidth)throw new Error('Nametag tidak muat pada layout Corel. Periksa ukuran kertas dan nametag.');return{mode:'corel29',cols,rows,capacity:cols*rows+sideCount,left,top:s.margin,sideLeft,sideTop,sideGap,sideCount};}const cols=Math.floor((s.pageWidth-2*s.margin+s.gapX+1e-8)/(s.tagWidth+s.gapX)),rows=Math.floor((s.pageHeight-2*s.margin+s.gapY+1e-8)/(s.tagHeight+s.gapY));if(cols<1||rows<1)throw new Error('Nametag tidak muat. Periksa ukuran kertas, margin, dan jarak.');return{mode:'grid',cols,rows,capacity:cols*rows,left:(s.pageWidth-(cols*s.tagWidth+(cols-1)*s.gapX))/2,top:s.margin,sideCount:0};}
 function logoKey(o){const name=C.text(o.logo).normalize('NFC').toUpperCase().replace(/\s+/g,' ');return name?'LOGO:'+name:'ORDER:'+o.id;}
 function jobAssets(job){
@@ -75,15 +76,23 @@ function artwork(order,input=DEFAULTS,assets={},preview=false,engine=BUILD){
  const profile=engineProfile(engine),legacy=profile==='legacy',v137=profile==='v13_7',native=nativeFontEngine(engine),s=settings(input,engine),font=fontFor(engine,C.text(order.name)+C.text(order.nip)+'LOGO'),m=C.modelLayout(order.model);if(!m)throw new Error('Pilih model 1–10 untuk '+(order.name||'nametag')+'.');
  if(!C.text(order.name))throw new Error('Nama nametag belum diisi.');
  C.validateIdentifiers(order);
- const w=s.tagWidth,h=s.tagHeight,inset=m.border?2.075:0,b={x:inset,y:inset,w:w-2*inset,h:h-2*inset},shapes=[],warnings=[];
+ const w=s.tagWidth,h=s.tagHeight,inset=m.border?BLACK_FIELD_INSET:0,b={x:inset,y:inset,w:w-2*inset,h:h-2*inset},shapes=[],warnings=[];
  if(m.border){if(legacy)shapes.push({type:'rect',x:.12,y:.12,w:w-.24,h:h-.24,fill:'#ffffff',stroke:'#000000',line:.24});else if(v137)shapes.push({type:'rect',x:.15,y:.15,w:w-.3,h:h-.3,fill:'#ffffff',stroke:'#000000',line:.35});else shapes.push({type:'rect',x:.05,y:.05,w:w-.1,h:h-.1,fill:'#ffffff',stroke:'#000000',line:.1});}
- shapes.push(profile==='current'&&m.border?{type:'rect',...b,fill:'#000000',stroke:'#000000',line:.2}:{type:'rect',...b,fill:'#000000'});
+ const blackField=profile==='current'&&m.border?{type:'rect',...b,fill:'#000000',stroke:'#000000',line:.2}:{type:'rect',...b,fill:'#000000'};
+ shapes.push(blackField);
  // v13.8.13: align logo models to the outer tag, so the plain variants
  // retain the same logo positions as their bordered reference examples.
  const referenceLogo=m.logo&&exactCurveEngine(engine),pad=m.border?1.3:2.4,logoW=15.5,dividerX=referenceLogo?17.8:b.x+logoW+1,textLeft=referenceLogo?20.7:m.logo?b.x+logoW+2:b.x+pad,right=referenceLogo?w-4.7:b.x+b.w-pad,available=right-textLeft,maxName=m.logo?55:73,nameW=Math.min(available,maxName),textX=textLeft+(available-nameW)/2;
  if(available<12)throw new Error('Area nama terlalu sempit untuk model berlogo.');
- if(m.logo){const key=logoKey(order),asset=assets[key];let rect;
-  if(referenceLogo){
+ if(m.logo){const key=logoKey(order),asset=assets[key],dividerStroke=legacy ? .32 : .75;let rect;
+  if(referenceLogo&&(s.logoPlacement===CENTERED_LOGO_PLACEMENT||s.logoPlacement===ALIGNED_LOGO_PLACEMENT)){
+   const box=m.divider?{w:11.4,h:14.4}:m.nip?{w:14.4,h:14}:{w:12.6,h:13.2};
+   const height=Math.min(box.h,h-2*(BLACK_FIELD_INSET+.85));
+   const fieldLeft=b.x-(blackField.line||0)/2,columnRight=m.divider?dividerX-dividerStroke/2:textLeft;
+   const center=s.logoPlacement===CENTERED_LOGO_PLACEMENT?(fieldLeft+columnRight)/2:10.2;
+   rect={x:center-box.w/2,y:(h-height)/2,w:box.w,h:height};
+  }
+  else if(referenceLogo){
    // Visible reference extents: blue ~12.33 x 12.26 mm; gold ~15.38 x
    // 13.89 (model 4), ~14.94 x 13.50 (9); shield ~10.52 x 14.47 (5/10).
    // These are fitting boxes: other aspect ratios remain proportional.
@@ -99,7 +108,7 @@ function artwork(order,input=DEFAULTS,assets={},preview=false,engine=BUILD){
   else if(asset?.omit){warnings.push('Area logo sengaja dikosongkan.');}
   else if(preview){shapes.push({type:'rect',...rect,fill:'#233e50',stroke:'#aac5d6',line:.15});const t=fitText('LOGO',rect,2.1,0,legacy ? .8 : .9,font);shapes.push(...t.paths.map(p=>({type:'path',...p,fill:'#ffffff'})));warnings.push('Unggah logo atau pilih area logo kosong.');}
   else throw new Error('Logo '+(C.text(order.logo)||'Model '+m.number)+' belum diunggah.');
-  if(m.divider)shapes.push({type:'line',x:dividerX,y:b.y,x2:dividerX,y2:b.y+b.h,line:legacy ? .32 : .75,stroke:'#ffffff'});
+   if(m.divider)shapes.push({type:'line',x:dividerX,y:b.y,x2:dividerX,y2:b.y+b.h,line:dividerStroke,stroke:'#ffffff'});
  }
   const widthScale=m.nip?s.nameNipWidthScale:s.nameWidthScale,rawName=printableText(order.name),letters=Array.from(rawName).filter(c=>/\p{L}/u.test(c)).length,tracking=letters>0&&letters<8&&(profile!=='current'||!/(?:\s)/u.test(rawName.trim()))?s.shortSpacing*widthScale:0,lineY=b.y+b.h*(profile==='current'?.56:.58);
   const nameBox={x:textX,y:b.y+.85,w:nameW,h:m.nip?lineY-b.y-1.65:b.h-1.7},nameFont=profile==='current'&&m.nip?(native&&L&&L.get(swisFontKey(engine),C.text(order.name)+C.text(order.nip))||F.swis||font):font,nameCondense=s.condense*widthScale;
@@ -175,8 +184,8 @@ async function pdf(job){
 function createJob(orders,input,assets={},operator=''){
  if(nativeFontEngine(BUILD)){if(!L)throw new Error('Modul font lokal belum dimuat. Muat ulang aplikasi.');L.requireReady(orders);}
  if(new Set(orders.map(o=>o.id)).size!==orders.length||orders.some(o=>!C.text(o.id)))throw new Error('ID nametag harus unik dan terisi. Nama yang sama tetap boleh memakai ID berbeda.');
- const used={};for(const o of orders)if(C.modelLayout(o.model)?.logo&&assets[logoKey(o)])used[logoKey(o)]=clone(assets[logoKey(o)]);
- const job={version:1,engine:BUILD,id:C.uid('CT-'),createdAt:new Date().toISOString(),operator,orders:orders.map(o=>({id:o.id,revision:o.revision,...C.fields(o)})),settings:settings(input),assets:used};plan(job.orders,job.settings,job.assets);return job;
+ const used={};let hasLogo=false;for(const o of orders){if(!C.modelLayout(o.model)?.logo)continue;hasLogo=true;const key=logoKey(o);if(assets[key])used[key]=clone(assets[key]);}
+ const job={version:1,engine:BUILD,id:C.uid('CT-'),createdAt:new Date().toISOString(),operator,orders:orders.map(o=>({id:o.id,revision:o.revision,...C.fields(o)})),settings:settings(hasLogo?{...input,logoPlacement:CENTERED_LOGO_PLACEMENT}:input),assets:used};plan(job.orders,job.settings,job.assets);return job;
 }
 function finishJob(state,id,operator){
  const job=(state.printJobs||[]).find(j=>j.id===id);if(!job)throw new Error('Lembar cetak tidak ditemukan.');if(job.finishSubmittedAt)return job;
