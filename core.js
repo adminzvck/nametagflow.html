@@ -233,9 +233,32 @@ function bulkHeader(cells){
  const aliases={mp:['np','nonp','nomornp','npnomorpesanan','nomorpesanannp','nomorpesanan','nopesanan','orderid','mp','nomp'],name:['nama','name'],nip:['nip','nipjabatan','jabatan'],model:['model'],hook:['pengait','hook'],logo:['logo','logoinstansi'],resi:['resi','noresi','nomorresi'],sku:['sku','skutoko'],notes:['catatan','catatancustom','notes'],materialOverride:['bahan','material','bahanpesanan'],preset:['tampilan','preset','presetwarna','desain'],background:['warnadasar','warnalatar','warnalatarbelakang','background','backgroundcolor'],text:['warnatulisan','warnanama','textcolor'],nipColor:['warnanip','warnajabatan','nipcolor'],border:['warnalis','warnaborder','bordercolor']};
  return cells.map(c=>Object.keys(aliases).find(k=>aliases[k].includes(text(c).toLowerCase().replace(/[^a-z0-9]/g,''))));
 }
+function bulkDesignNote(note){
+ const start=/(?:^|\s)\[\[DESAIN:/i.exec(note);
+ if(!start)return {notes:note,options:{},thin:false};
+ const marker=note.slice(start.index).trim().match(/^\[\[DESAIN:\s*([^\[\]\r\n]+)\]\]$/i);
+ if(!marker)throw new Error('Letakkan satu petunjuk [[DESAIN: ...]] lengkap di akhir Catatan.');
+ const keys={bahan:'materialOverride',tampilan:'preset',dasar:'background',tulisan:'text',nip:'nip',lis:'border',model:'model'};
+ const options={},seen=new Set();let thin=false;
+ for(const entry of marker[1].split(',')){
+  const pair=entry.trim().match(/^([a-z]+)\s*=\s*([^=]+)$/i),name=pair?.[1].toLowerCase(),value=optionalText(pair?.[2]);
+  if(!pair||!value||!Object.hasOwn(keys,name)||seen.has(name))throw new Error('Periksa petunjuk DESAIN. Gunakan bahan, tampilan, dasar, tulisan, nip, lis, atau model satu kali per pilihan.');
+  seen.add(name);
+  if(name==='model'){
+   if(value!=='11')throw new Error('Di Catatan, model=11 hanya digunakan untuk model lis tipis.');
+   thin=true;
+  }else options[keys[name]]=value;
+ }
+ return {notes:optionalText(note.slice(0,start.index)),options,thin};
+}
+function normalizeBulkDesign(field,value){
+ if(field==='materialOverride')return normalizeMaterial(value);
+ if(field==='preset')return normalizePreset(value);
+ return normalizeDesignColor(field,value);
+}
 // Quoted TSV cells may contain tabs/newlines. Identifier values never become numbers.
 function bulkRecords(raw){
- const source=String(raw??'').replace(/^\uFEFF/,'').replace(/^```(?:tsv|text|csv)?[ \t]*\r?\n/i,'').replace(/\r?\n```\s*$/,'');
+ const source=String(raw??'').replace(/^\uFEFF/,'').replace(/^(?:[ \t]*\r?\n)*[ \t]*```(?:tsv|text|csv)?[ \t]*\r?\n/i,'').replace(/\r?\n[ \t]*```\s*$/,'');
  const first=source.split(/\r?\n/).find(l=>l.trim())||'',delimiter=first.includes('\t')?'\t':'|';
  const records=[];let cells=[],cell='',quoted=false,line=1,start=1;
  const emit=()=>{cells.push(cell.trim());if(cells.some(c=>c))records.push({line:start,cells});cells=[];cell='';};
@@ -261,20 +284,28 @@ function parseBulk(raw,snapshot,layout='standard'){
  if(!settings||!['models','hooks'].every(k=>Array.isArray(settings[k])&&settings[k].length)){result.errors.push('Daftar Model dan Pengait dari pusat belum lengkap. Muat ulang pusat.');return result;}
  let records;try{records=bulkRecords(raw);}catch(e){result.errors.push(e.message);return result;}
  let columns=layout==='legacy'?LEGACY_COLUMNS:BULK_COLUMNS;
- if(records.length){const mapped=bulkHeader(records[0].cells);if(mapped.filter(Boolean).length>=3){
+ if(records.length){
+  const title=records[0].cells.slice();while(title.length&&!title.at(-1))title.pop();
+  const mapped=bulkHeader(title);if(mapped.filter(Boolean).length>=3){
   if(new Set(mapped).size!==mapped.length||mapped.some(x=>!x)||!['mp','name','model','hook'].every(k=>mapped.includes(k))){result.errors.push('Judul harus unik dan memuat NP, Nama, Model, Pengait. Kolom NIP, Logo, Resi, SKU, Catatan, Bahan, Tampilan, dan warna bersifat opsional.');return result;}
   columns=mapped;records.shift();result.format='header';
  }}
  if(!records.length){result.errors.push('Tempel minimal satu baris pesanan di bawah judul.');return result;}
  if(records.length>100){result.errors.push('Maksimal 100 baris sekali impor. Data belum dimasukkan.');return result;}
- const minimumColumns=columns.reduce((minimum,field,index)=>BULK_DESIGN_COLUMNS.includes(field)?minimum:index+1,0);
+ // Only the trailing note and design cells may be absent. Never shift values across columns.
+ const minimumColumns=columns.reduce((minimum,field,index)=>field==='notes'||BULK_DESIGN_COLUMNS.includes(field)?minimum:index+1,0);
  const expectedCount=minimumColumns===columns.length?String(columns.length):minimumColumns+'–'+columns.length;
  const known=new Map(),tracking=new Map();
  for(const o of snapshot.orders||[]){known.set(bulkFingerprint(o),true);if(key(o.resi))tracking.set(key(o.resi),key(o.mp));}
  const seen=new Set();
  for(const record of records){
   const row={line:record.line,data:Object.fromEntries(BULK_COLUMNS.map(k=>[k,''])),errors:[],warnings:[]};result.rows.push(row);
-  if(record.cells.length<minimumColumns||record.cells.length>columns.length){row.errors.push('Ditemukan '+record.cells.length+' kolom. Format ini memerlukan '+expectedCount+' kolom. Gunakan TAB jika catatan memuat |.');continue;}
+  const count=record.cells.length;
+  if(count<minimumColumns||record.cells.slice(columns.length).some(Boolean)){
+   row.shapeError=true;
+   row.errors.push(count===1?'Data terbaca sebagai satu kolom. Salin isi blok TSV dari Gemini atau gunakan tanda | antarkolom. Spasi biasa tidak memisahkan kolom.':'Terbaca '+count+' kolom. Format ini memerlukan '+expectedCount+' kolom. Gunakan TAB dan isi - untuk kolom kosong yang berada di tengah.');
+   continue;
+  }
   const d=row.data,designInput={};
   columns.forEach((field,i)=>{
    const value=optionalText(record.cells[i]);
@@ -288,8 +319,24 @@ function parseBulk(raw,snapshot,layout='standard'){
    d[field]=key(d[field].replace(/^'(?=[A-Za-z0-9])/ ,''));
   }
   if(!d.mp)row.errors.push('NP (Nomor Pesanan) wajib diisi.');if(!d.name)row.errors.push('Nama wajib diisi.');
+  let thin=false;
+  try{
+   const style=bulkDesignNote(d.notes);
+   d.notes=style.notes;thin=style.thin;
+   for(const [field,choice] of Object.entries(style.options)){
+    const normalized=normalizeBulkDesign(field,choice);
+    if(Object.hasOwn(designInput,field)&&normalizeBulkDesign(field,designInput[field])!==normalized)throw new Error('Pilihan desain di Catatan dan kolom tambahan berbeda. Samakan atau pilih salah satu.');
+    designInput[field]=normalized;
+   }
+  }catch(e){row.errors.push(e.message);}
   let effective;
-  try{effective=normalizeModel(d.model,settings.models);}catch(e){row.errors.push(e.message);}
+  try{
+   effective=normalizeModel(d.model,settings.models);
+   if(thin){
+    if(![1,11].includes(modelNumber(effective)))throw new Error('Model lis tipis di Catatan perlu Model 1 atau Model 11 pada kolom Model.');
+    effective=normalizeModel('11',settings.models);
+   }
+  }catch(e){row.errors.push(e.message);}
   try{d.hook=normalizeHook(d.hook,settings.hooks);}catch(e){row.errors.push(e.message);}
   const sku=(settings.skus||[]).find(s=>s.toLowerCase()===d.sku.toLowerCase());if(sku)d.sku=sku;
   if(effective){
@@ -321,9 +368,7 @@ function bulkPrompt(settings){return [
  '',
  'TUJUAN OUTPUT',
  'Keluarkan HANYA satu blok teks berformat TAB/TSV, tanpa tabel Markdown, tanpa bullet, tanpa penjelasan sebelum atau sesudah data.',
- 'Gunakan baris judul 15 kolom berikut, dengan pemisah TAB.',bulkTemplate().trimEnd(),
- 'Pertahankan 9 kolom pertama di setiap baris. Kolom Bahan hingga Warna Lis bersifat opsional dan boleh dihilangkan dari ujung kanan baris jika kosong.',
- 'Gunakan tanda - untuk isian kosong yang masih punya kolom terisi di kanannya, supaya posisi kolom tetap sesuai judul.',
+ 'Tepat 9 kolom dalam urutan:',BULK_LABELS.join('\t'),
  'Satu baris = satu nametag. Pertahankan jumlah item, termasuk item/nama yang sama. Jangan gabungkan atau menghapus duplikat.',
  '',
  'ATURAN SUMBER DATA & REVISI TERBARU — WAJIB',
@@ -332,7 +377,7 @@ function bulkPrompt(settings){return [
  '3. KHUSUS NAMA: jika ada nama di Catatan Pesanan lalu ada nama/koreksi nama di chat yang lebih baru, gunakan nama dari chat terbaru. Jika nama berubah beberapa kali, selalu ambil nama paling terakhir yang relevan untuk nametag tersebut.',
  '   Contoh: Catatan Pesanan “Nama: ANDI”, lalu chat terbaru “nama BUDI” -> gunakan BUDI.',
  '4. Jangan memakai nama penerima, nama akun, nama pengirim chat, atau nama pada alamat sebagai Nama nametag kecuali jelas disebut sebagai tulisan nametag.',
- '5. Gunakan revisi eksplisit paling baru, termasuk revisi nama, pengait, model, bahan, dan warna untuk nametag yang sama.',
+ '5. Revisi eksplisit terbaru seperti “ganti nama jadi…”, “yang benar…”, “pakai nama…”, “pengaitnya ganti…”, atau “modelnya…” mengalahkan data yang lebih lama.',
  '6. Jika ada beberapa nametag dalam satu NP, cocokkan revisi ke item yang dimaksud. Jangan memindahkan nama/revisi ke item lain.',
  '',
  'ATURAN PENULISAN NAMA — WAJIB',
@@ -349,7 +394,7 @@ function bulkPrompt(settings){return [
  '- NP, Nama, Model, dan Pengait harus jelas.',
  '',
  'ATURAN MODEL — BACA CIRI SATU PER SATU',
- 'Katalog berisi Model 1–11. Jika customer/sumber menyebut nomor model secara eksplisit, ikuti model eksplisit TERBARU. Jika model tidak disebut, tentukan hanya dari fitur yang benar-benar diminta.',
+ 'Katalog hanya Model 1–10. Tidak ada Model 11. Jika customer/sumber menyebut nomor model secara eksplisit, ikuti model eksplisit TERBARU. Jika model tidak disebut, tentukan hanya dari fitur yang benar-benar diminta.',
  '',
  'Model 1 = LIS LUAR + NAMA saja. Tidak ada logo/NIP. DEFAULT: jika customer HANYA mengirim nama dan tidak ada request model/fitur lain, WAJIB pilih Model 1.',
  'Model 2 = LIS LUAR + NAMA + NIP/jabatan. Tidak ada logo. Nama + NIP tanpa request lain -> Model 2.',
@@ -361,7 +406,6 @@ function bulkPrompt(settings){return [
  'Model 8 = POLOS/TANPA LIS LUAR + LOGO + NAMA. Tidak ada NIP.',
  'Model 9 = POLOS/TANPA LIS LUAR + LOGO + NAMA + NIP/jabatan. Tidak ada line vertikal.',
  'Model 10 = POLOS/TANPA LIS LUAR + LOGO + NAMA + LINE VERTIKAL + NIP/jabatan. Line = garis vertikal pembatas logo. Gunakan hanya jika Model 10/line vertikal disebut atau diminta.',
- 'Model 11 = NAMA + LIS TIPIS. Tanpa logo dan tanpa NIP. Gunakan hanya jika Model 11 disebut atau lis tipis diminta secara eksplisit untuk nama saja.',
  '',
  'RINGKASAN PEMILIHAN MODEL JIKA MODEL TIDAK DISEBUT',
  '- Nama saja -> Model 1.',
@@ -372,13 +416,7 @@ function bulkPrompt(settings){return [
  '- Jika customer eksplisit meminta polos/tanpa lis, gunakan pasangan polos: 1->6, 2->7, 3->8, 4->9, 5->10.',
  '- Jangan menganggap kata “garis” sebagai line vertikal jika konteksnya tidak jelas.',
  '',
- 'Daftar model yang diterima aplikasi:',...modelList(settings.models),
- '',
- 'BAHAN DAN WARNA — HANYA ISI JIKA DIMINTA SECARA EKSPLISIT',
- '- Bahan tersedia: Akrilik, Kuningan, Stainless. Isi sesuai bahan yang jelas disebut; jika tidak ada permintaan bahan yang eksplisit, biarkan kosong. Aplikasi membaca STNL atau KUN dari SKU. Jika keduanya muncul, jangan menebak bahan.',
- '- Tampilan: standard (hitam/tulisan putih), reverse (putih/tulisan hitam), gold (hitam/tulisan emas), material (warna bahan asli/tulisan hitam), atau custom. Biarkan kosong kecuali kombinasi diminta secara eksplisit.',
- '- Untuk warna kustom, pakai #RRGGBB (hitam #000000, putih #FFFFFF, emas #C9A227). Warna Dasar boleh material untuk Kuningan atau Stainless. Warna NIP dan Warna Lis boleh text untuk mengikuti warna tulisan.',
- '- Jangan menebak warna dari logo, foto, atau SKU. Biarkan kolom warna yang tidak diminta kosong. Jangan mengisi token atau kode internal penyimpanan desain pada Catatan.',
+ 'Daftar model yang diterima aplikasi:',...modelList(settings.models).filter(m=>modelNumber(m)<=10),
  '',
  'PENGAIT',
  '- Nilai yang diterima: '+settings.hooks.join(', ')+'. M/MAG = Magnet. P/PEN = Peniti.',
@@ -390,10 +428,19 @@ function bulkPrompt(settings){return [
  '- Pastikan nama yang dipakai adalah nama TERBARU jika Catatan Pesanan dan chat berbeda.',
  '- Pastikan nama lowercase semua sudah menjadi UPPERCASE, kecuali ada instruksi jangan diubah/lowercase.',
  '- Pastikan nama saja tanpa request lain = Model 1.',
- '- Pastikan Model 1–5 berlis; Model 6–10 polos; Model 11 berlis tipis. Hanya Model 5/10 yang memiliki line vertikal.',
- '- Pastikan setiap nilai berada di kolom yang sesuai. Jika bahan, tampilan, dan warna semuanya kosong, akhiri baris setelah Catatan.',
+ '- Pastikan Model 1–5 berlis; Model 6–10 polos; hanya Model 5/10 yang memiliki line vertikal.',
+ '- Pastikan tepat 9 kolom TAB setiap baris.',
  '- Jangan menambahkan komentar apa pun di luar blok data.',
  '',
+ "TAMBAHAN OPSIONAL — BAHAN, WARNA, DAN LIS TIPIS",
+ "Gunakan format 9 kolom yang sama dengan karakter TAB asli. Pertahankan pemisah di antara isian. Isi - jika kolom biasa kosong.",
+ "Jika customer tidak meminta bahan, warna, atau lis tipis secara eksplisit, isi Catatan seperti biasa. Aplikasi membaca STNL sebagai Stainless dan KUN sebagai Kuningan dari SKU. Tampilan standar adalah dasar hitam dengan tulisan dan lis putih.",
+ "Jika ada permintaan desain khusus, tambahkan satu blok [[DESAIN: kunci=nilai]] di akhir kolom Catatan yang sama. Sertakan hanya yang diminta. Jika ada catatan biasa, pertahankan sebelum blok ini. Contoh: Kirim sesuai ejaan [[DESAIN: bahan=Kuningan, tampilan=gold]].",
+ "Pilihan bahan: Akrilik, Kuningan, Stainless. Pilihan tampilan: standard (hitam dengan tulisan putih), reverse (putih dengan tulisan hitam), gold (hitam dengan tulisan emas), material (dasar ikut bahan logam, tulisan hitam), custom.",
+ "Warna kustom memakai dasar, tulisan, nip, atau lis dengan kode #RRGGBB. Untuk logam, dasar juga bisa bernilai material. nip dan lis bisa bernilai text untuk mengikuti warna tulisan. Contoh: [[DESAIN: dasar=#FFFFFF, tulisan=#000000, lis=#C9A227]].",
+ "Untuk pesanan nama saja yang eksplisit meminta Model 11 atau lis luar tipis, gunakan Model 1 di kolom Model dan tambahkan [[DESAIN: model=11]] di Catatan. Aplikasi akan memakai lis tipis 0,6 mm. Jika ada permintaan desain lain untuk item yang sama, gabungkan semua pilihan dalam satu blok desain.",
+ "Gunakan permintaan terbaru untuk tiap item. Jangan menebak bahan, warna, atau model lis tipis.",
+ "",
  'DATA PESANAN:',
  '[tempel Catatan Pesanan + chat customer + rincian pesanan di sini]'
 ].join('\n');}

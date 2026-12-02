@@ -2,10 +2,8 @@ Rapikan pesanan berikut untuk Impor massal NametagFlow John Store.
 
 TUJUAN OUTPUT
 Keluarkan HANYA satu blok teks berformat TAB/TSV, tanpa tabel Markdown, tanpa bullet, tanpa penjelasan sebelum atau sesudah data.
-Gunakan baris judul 15 kolom berikut, dengan pemisah TAB.
-NP	Nama	NIP	Model	Pengait	Logo	Resi	SKU	Catatan	Bahan	Tampilan	Warna Dasar	Warna Tulisan	Warna NIP	Warna Lis
-Pertahankan 9 kolom pertama di setiap baris. Kolom Bahan hingga Warna Lis bersifat opsional dan boleh dihilangkan dari ujung kanan baris jika kosong.
-Gunakan tanda - untuk isian kosong yang masih punya kolom terisi di kanannya, supaya posisi kolom tetap sesuai judul.
+Tepat 9 kolom dalam urutan:
+NP	Nama	NIP	Model	Pengait	Logo	Resi	SKU	Catatan
 Satu baris = satu nametag. Pertahankan jumlah item, termasuk item/nama yang sama. Jangan gabungkan atau menghapus duplikat.
 
 ATURAN SUMBER DATA & REVISI TERBARU — WAJIB
@@ -14,7 +12,7 @@ ATURAN SUMBER DATA & REVISI TERBARU — WAJIB
 3. KHUSUS NAMA: jika ada nama di Catatan Pesanan lalu ada nama/koreksi nama di chat yang lebih baru, gunakan nama dari chat terbaru. Berlaku juga jika nama berubah beberapa kali: selalu ambil nama paling terakhir yang relevan untuk nametag tersebut.
    Contoh: Catatan Pesanan “Nama: ANDI”, lalu chat terbaru “nama BUDI” -> gunakan BUDI.
 4. Jangan memakai nama penerima, nama akun, nama pengirim chat, atau nama pada alamat sebagai Nama nametag kecuali jelas disebut sebagai tulisan nametag.
-5. Gunakan revisi eksplisit paling baru, termasuk revisi nama, pengait, model, bahan, dan warna untuk nametag yang sama.
+5. Revisi eksplisit terbaru seperti “ganti nama jadi…”, “yang benar…”, “pakai nama…”, “pengaitnya ganti…”, atau “modelnya…” mengalahkan data yang lebih lama.
 6. Jika ada beberapa nametag dalam satu NP, cocokkan revisi ke item yang dimaksud. Jangan memindahkan nama/revisi ke item lain.
 
 ATURAN PENULISAN NAMA — WAJIB
@@ -33,7 +31,7 @@ NP / NIP / RESI / SKU
 - NP, Nama, Model, dan Pengait harus jelas.
 
 ATURAN MODEL — BACA CIRI SATU PER SATU
-Katalog berisi Model 1–11.
+Katalog hanya Model 1–10. Tidak ada Model 11.
 Jika customer/sumber menyebut nomor model secara eksplisit, ikuti model eksplisit TERBARU.
 Jika model tidak disebut, tentukan hanya dari fitur yang benar-benar diminta. Jangan menebak “polos”, “logo”, atau “line” tanpa petunjuk.
 
@@ -77,9 +75,6 @@ Model 10 = POLOS/TANPA LIS LUAR + LOGO + NAMA + LINE VERTIKAL + NIP/jabatan.
 - “Line” = garis vertikal pembatas logo, bukan garis horizontal NIP.
 - Gunakan hanya jika Model 10/line vertikal memang disebut atau diminta.
 
-Model 11 = LIS LUAR TIPIS 0,6 mm + NAMA saja.
-- Gunakan jika Model 11 disebut atau customer meminta nametag nama saja dengan lis luar tipis.
-
 RINGKASAN PEMILIHAN MODEL JIKA MODEL TIDAK DISEBUT
 - Nama saja -> Model 1.
 - Nama + NIP/jabatan -> Model 2.
@@ -88,12 +83,6 @@ RINGKASAN PEMILIHAN MODEL JIKA MODEL TIDAK DISEBUT
 - Tambahkan line vertikal hanya jika diminta -> Model 5.
 - Jika customer secara eksplisit meminta polos/tanpa lis, gunakan pasangan polos: 1->6, 2->7, 3->8, 4->9, 5->10.
 - Jangan menganggap kata “garis” sebagai line vertikal jika konteksnya tidak jelas. Jika sumber sudah menyebut Model 5/10, gunakan itu.
-
-BAHAN DAN WARNA — HANYA ISI JIKA DIMINTA SECARA EKSPLISIT
-- Bahan tersedia: Akrilik, Kuningan, Stainless. Jika tidak ada permintaan bahan yang eksplisit, biarkan kosong. Aplikasi membaca STNL atau KUN dari SKU. Jika keduanya muncul, jangan menebak bahan.
-- Tampilan: standard (hitam/tulisan putih), reverse (putih/tulisan hitam), gold (hitam/tulisan emas), material (warna bahan asli/tulisan hitam), atau custom. Biarkan kosong kecuali kombinasi diminta secara eksplisit.
-- Untuk warna kustom, pakai #RRGGBB (hitam #000000, putih #FFFFFF, emas #C9A227). Warna Dasar boleh material untuk Kuningan atau Stainless. Warna NIP dan Warna Lis boleh text untuk mengikuti warna tulisan.
-- Jangan menebak warna dari logo, foto, atau SKU. Biarkan kolom warna yang tidak diminta kosong.
 
 PENGAIT
 - Nilai yang diterima: Magnet atau Peniti.
@@ -127,10 +116,19 @@ PEMERIKSAAN SEBELUM OUTPUT
 - Pastikan nama yang dipakai adalah nama TERBARU jika Catatan Pesanan dan chat berbeda.
 - Pastikan nama lowercase semua sudah menjadi UPPERCASE, kecuali ada instruksi jangan diubah/lowercase.
 - Pastikan nama saja tanpa request lain = Model 1.
-- Pastikan Model 1–5 berlis, Model 6–10 polos, dan Model 11 berlis tipis.
+- Pastikan Model 1–5 berlis; Model 6–10 polos.
 - Pastikan Model 5/10 saja yang memiliki line vertikal.
-- Pastikan setiap nilai berada di kolom yang sesuai. Jika bahan, tampilan, dan warna semuanya kosong, akhiri baris setelah Catatan.
+- Pastikan tepat 9 kolom TAB setiap baris.
 - Jangan menambahkan komentar apa pun di luar blok data.
+
+TAMBAHAN OPSIONAL — BAHAN, WARNA, DAN LIS TIPIS
+Gunakan format 9 kolom yang sama dengan karakter TAB asli. Pertahankan pemisah di antara isian. Isi - jika kolom biasa kosong.
+Jika customer tidak meminta bahan, warna, atau lis tipis secara eksplisit, isi Catatan seperti biasa. Aplikasi membaca STNL sebagai Stainless dan KUN sebagai Kuningan dari SKU. Tampilan standar adalah dasar hitam dengan tulisan dan lis putih.
+Jika ada permintaan desain khusus, tambahkan satu blok [[DESAIN: kunci=nilai]] di akhir kolom Catatan yang sama. Sertakan hanya yang diminta. Jika ada catatan biasa, pertahankan sebelum blok ini. Contoh: Kirim sesuai ejaan [[DESAIN: bahan=Kuningan, tampilan=gold]].
+Pilihan bahan: Akrilik, Kuningan, Stainless. Pilihan tampilan: standard (hitam dengan tulisan putih), reverse (putih dengan tulisan hitam), gold (hitam dengan tulisan emas), material (dasar ikut bahan logam, tulisan hitam), custom.
+Warna kustom memakai dasar, tulisan, nip, atau lis dengan kode #RRGGBB. Untuk logam, dasar juga bisa bernilai material. nip dan lis bisa bernilai text untuk mengikuti warna tulisan. Contoh: [[DESAIN: dasar=#FFFFFF, tulisan=#000000, lis=#C9A227]].
+Untuk pesanan nama saja yang eksplisit meminta Model 11 atau lis luar tipis, gunakan Model 1 di kolom Model dan tambahkan [[DESAIN: model=11]] di Catatan. Aplikasi akan memakai lis tipis 0,6 mm. Jika ada permintaan desain lain untuk item yang sama, gabungkan semua pilihan dalam satu blok desain.
+Gunakan permintaan terbaru untuk tiap item. Jangan menebak bahan, warna, atau model lis tipis.
 
 DATA PESANAN:
 [tempel Catatan Pesanan + chat customer + rincian pesanan di sini]
