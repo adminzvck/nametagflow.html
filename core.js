@@ -267,12 +267,14 @@ function parseBulk(raw,snapshot,layout='standard'){
  }}
  if(!records.length){result.errors.push('Tempel minimal satu baris pesanan di bawah judul.');return result;}
  if(records.length>100){result.errors.push('Maksimal 100 baris sekali impor. Data belum dimasukkan.');return result;}
+ const minimumColumns=columns.reduce((minimum,field,index)=>BULK_DESIGN_COLUMNS.includes(field)?minimum:index+1,0);
+ const expectedCount=minimumColumns===columns.length?String(columns.length):minimumColumns+'–'+columns.length;
  const known=new Map(),tracking=new Map();
  for(const o of snapshot.orders||[]){known.set(bulkFingerprint(o),true);if(key(o.resi))tracking.set(key(o.resi),key(o.mp));}
  const seen=new Set();
  for(const record of records){
   const row={line:record.line,data:Object.fromEntries(BULK_COLUMNS.map(k=>[k,''])),errors:[],warnings:[]};result.rows.push(row);
-  if(record.cells.length!==columns.length){row.errors.push('Ditemukan '+record.cells.length+' kolom; sesuai format/judul harus '+columns.length+'. Gunakan TAB jika catatan memuat |.');continue;}
+  if(record.cells.length<minimumColumns||record.cells.length>columns.length){row.errors.push('Ditemukan '+record.cells.length+' kolom. Format ini memerlukan '+expectedCount+' kolom. Gunakan TAB jika catatan memuat |.');continue;}
   const d=row.data,designInput={};
   columns.forEach((field,i)=>{
    const value=optionalText(record.cells[i]);
@@ -319,7 +321,9 @@ function bulkPrompt(settings){return [
  '',
  'TUJUAN OUTPUT',
  'Keluarkan HANYA satu blok teks berformat TAB/TSV, tanpa tabel Markdown, tanpa bullet, tanpa penjelasan sebelum atau sesudah data.',
- 'Tepat 15 kolom TAB dengan baris judul berikut:',bulkTemplate().trimEnd(),
+ 'Gunakan baris judul 15 kolom berikut, dengan pemisah TAB.',bulkTemplate().trimEnd(),
+ 'Pertahankan 9 kolom pertama di setiap baris. Kolom Bahan hingga Warna Lis bersifat opsional dan boleh dihilangkan dari ujung kanan baris jika kosong.',
+ 'Gunakan tanda - untuk isian kosong yang masih punya kolom terisi di kanannya, supaya posisi kolom tetap sesuai judul.',
  'Satu baris = satu nametag. Pertahankan jumlah item, termasuk item/nama yang sama. Jangan gabungkan atau menghapus duplikat.',
  '',
  'ATURAN SUMBER DATA & REVISI TERBARU — WAJIB',
@@ -387,7 +391,7 @@ function bulkPrompt(settings){return [
  '- Pastikan nama lowercase semua sudah menjadi UPPERCASE, kecuali ada instruksi jangan diubah/lowercase.',
  '- Pastikan nama saja tanpa request lain = Model 1.',
  '- Pastikan Model 1–5 berlis; Model 6–10 polos; Model 11 berlis tipis. Hanya Model 5/10 yang memiliki line vertikal.',
- '- Pastikan tepat 15 kolom TAB setiap baris, dengan kolom bahan/tampilan/warna kosong jika tidak diminta.',
+ '- Pastikan setiap nilai berada di kolom yang sesuai. Jika bahan, tampilan, dan warna semuanya kosong, akhiri baris setelah Catatan.',
  '- Jangan menambahkan komentar apa pun di luar blok data.',
  '',
  'DATA PESANAN:',

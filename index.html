@@ -5,13 +5,13 @@ window.addEventListener('DOMContentLoaded',async()=>{
  const build='13.8.14',box=document.getElementById('startupMessage');
  function load(file,revision=build){return new Promise((resolve,reject)=>{const script=document.createElement('script');script.src=file+'?v='+revision;script.onload=resolve;script.onerror=()=>reject(new Error(file+' gagal dimuat.'));document.head.appendChild(script);});}
  try{
-  await load('core.js',build+'-bahan1');
+  await load('core.js',build+'-bahan2');
   if(!window.NFCore||window.NFCore.WEB_BUILD!==build)throw new Error('Versi core.js belum cocok.');
   await Promise.all([load('vendor/pdf-lib.min.js'),load('print-font.js'),load('local-font.js')]);
   await load('print-engine.js',build+'-bahan1');
   await load('print-ui.js',build+'-bahan1');
   if(window.NFLocalFonts?.BUILD!==build||window.NFPrintFont?.version!==build||window.NFPrint?.BUILD!==build||window.NFPrintUI?.BUILD!==build)throw new Error('Versi modul cetak belum cocok.');
-  await load('app.js',build+'-bahan1');
+  await load('app.js',build+'-bahan2');
   if(window.NFAppReady!==build)throw new Error('app.js belum berhasil dijalankan.');
   box.remove();
  }catch(e){

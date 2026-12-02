@@ -2,8 +2,10 @@ Rapikan pesanan berikut untuk Impor massal NametagFlow John Store.
 
 TUJUAN OUTPUT
 Keluarkan HANYA satu blok teks berformat TAB/TSV, tanpa tabel Markdown, tanpa bullet, tanpa penjelasan sebelum atau sesudah data.
-Tepat 15 kolom TAB dengan baris judul berikut:
+Gunakan baris judul 15 kolom berikut, dengan pemisah TAB.
 NP	Nama	NIP	Model	Pengait	Logo	Resi	SKU	Catatan	Bahan	Tampilan	Warna Dasar	Warna Tulisan	Warna NIP	Warna Lis
+Pertahankan 9 kolom pertama di setiap baris. Kolom Bahan hingga Warna Lis bersifat opsional dan boleh dihilangkan dari ujung kanan baris jika kosong.
+Gunakan tanda - untuk isian kosong yang masih punya kolom terisi di kanannya, supaya posisi kolom tetap sesuai judul.
 Satu baris = satu nametag. Pertahankan jumlah item, termasuk item/nama yang sama. Jangan gabungkan atau menghapus duplikat.
 
 ATURAN SUMBER DATA & REVISI TERBARU — WAJIB
@@ -127,7 +129,7 @@ PEMERIKSAAN SEBELUM OUTPUT
 - Pastikan nama saja tanpa request lain = Model 1.
 - Pastikan Model 1–5 berlis, Model 6–10 polos, dan Model 11 berlis tipis.
 - Pastikan Model 5/10 saja yang memiliki line vertikal.
-- Pastikan tepat 15 kolom TAB setiap baris, dengan kolom bahan/tampilan/warna kosong jika tidak diminta.
+- Pastikan setiap nilai berada di kolom yang sesuai. Jika bahan, tampilan, dan warna semuanya kosong, akhiri baris setelah Catatan.
 - Jangan menambahkan komentar apa pun di luar blok data.
 
 DATA PESANAN:
