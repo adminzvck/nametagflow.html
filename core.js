@@ -36,7 +36,132 @@ function orderMatch(snapshot,d){
  if(archived.length)throw new Error('Pesanan ditemukan di arsip. Pulihkan lewat web sebelum mengubahnya.');
  return byMp.length?byMp:(!mp?byResi:[]);
 }
-function inferModel(x){const n=text(x.notes).toLowerCase(),logo=!!text(x.logo),nip=!!text(x.nip),plain=/polos|tanpa lis/.test(n),line=/line|garis/.test(n);
+const MODEL_11='Model 11 (Nama + Lis Tipis)';
+const DESIGN_MATERIALS=Object.freeze(['Akrilik','Kuningan','Stainless']);
+const DESIGN_PRESETS=Object.freeze({standard:'Hitam + Tulisan Putih',reverse:'Putih + Tulisan Hitam',gold:'Hitam + Tulisan Emas',material:'Bahan Asli + Tulisan Hitam',custom:'Warna Kustom'});
+const DESIGN_COLORS=Object.freeze({
+ standard:{background:'#000000',text:'#ffffff',nip:'text',border:'text'},
+ reverse:{background:'#ffffff',text:'#000000',nip:'text',border:'text'},
+ gold:{background:'#000000',text:'#c9a227',nip:'text',border:'text'},
+ material:{background:'material',text:'#000000',nip:'text',border:'text'}
+});
+const MATERIAL_BACKGROUND={Kuningan:'#c7a55d',Stainless:'#c5cace'};
+const DESIGN_SUFFIX='[[NAMETAGFLOW_DESIGN_V1:';
+const HEX_COLOR=/^#[0-9a-f]{6}$/i;
+const DESIGN_FIELDS=['background','text','nip','border'];
+function storedDesign(value){
+ const raw=String(value??''),start=raw.lastIndexOf(DESIGN_SUFFIX);
+ if(start<0||(start>0&&raw[start-1]!=='\n')||!raw.endsWith(']]'))return {notes:raw,config:{}};
+ let config;
+ try{config=JSON.parse(raw.slice(start+DESIGN_SUFFIX.length,-2));}catch{return {notes:raw,config:{}};}
+ if(!config||Array.isArray(config)||typeof config!=='object')return {notes:raw,config:{}};
+ const keys=Object.keys(config);
+ if(!keys.some(k=>k!=='leading')||keys.some(k=>!['model','material','preset','leading',...DESIGN_FIELDS].includes(k)))return {notes:raw,config:{}};
+ if((config.model!==undefined&&config.model!==11)||(config.material!==undefined&&!DESIGN_MATERIALS.includes(config.material))||(config.preset!==undefined&&!Object.hasOwn(DESIGN_PRESETS,config.preset)))return {notes:raw,config:{}};
+ if(config.leading!==undefined&&(typeof config.leading!=='string'||!/^\s+$/.test(config.leading)))return {notes:raw,config:{}};
+ for(const field of DESIGN_FIELDS){
+  if(!Object.hasOwn(config,field))continue;
+  const color=config[field],special=field==='background'?'material':field==='text'?null:'text';
+  if(typeof color!=='string'||(!HEX_COLOR.test(color)&&color!==special))return {notes:raw,config:{}};
+ }
+ return {notes:(config.leading||'')+raw.slice(0,start>0?start-1:0),config};
+}
+function inferredMaterial(sku){
+ const code=text(sku).toUpperCase(),stainless=code.includes('STNL'),brass=code.includes('KUN');
+ return stainless?(brass?null:'Stainless'):brass?'Kuningan':'Akrilik';
+}
+function luminance(hex){
+ const [r,g,b]=[1,3,5].map(i=>{const c=parseInt(hex.slice(i,i+2),16)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});
+ return .2126*r+.7152*g+.0722*b;
+}
+function contrast(left,right){const a=luminance(left),b=luminance(right);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);}
+function designFor(order={}){
+ const {notes,config}=storedDesign(order.notes),rawModel=text(order.model),number=modelNumber(rawModel);
+ const model=config.model===11&&number===1?MODEL_11:rawModel;
+ const materialOverride=config.material||'',material=materialOverride||inferredMaterial(order.sku),preset=config.preset||'standard';
+ const colors=preset==='custom'?Object.fromEntries(DESIGN_FIELDS.map(k=>[k,config[k]?.toLowerCase()||DESIGN_COLORS.standard[k]])):DESIGN_COLORS[preset];
+ const {background,text:ink,nip,border}=colors;
+ const materialColor=MATERIAL_BACKGROUND[material],previewBackground=background==='material'?(materialColor||'#ffffff'):background;
+ const nipColor=nip==='text'?ink:nip,borderColor=border==='text'?ink:border,lineColor=borderColor;
+ const layout=modelLayout(model),contrastWarnings=[];
+ if(!material)contrastWarnings.push('SKU memuat STNL dan KUN. Pilih bahan pesanan secara manual.');
+ if(background==='material'&&!materialColor)contrastWarnings.push('Warna dasar bahan asli hanya tersedia untuk Kuningan atau Stainless.');
+ if(contrast(ink,previewBackground)<4.5)contrastWarnings.push('Kontras warna tulisan dan dasar rendah.');
+ if(layout?.nip&&nipColor!==ink&&contrast(nipColor,previewBackground)<4.5)contrastWarnings.push('Kontras warna NIP dan dasar rendah.');
+ if((layout?.border||layout?.nip)&&contrast(lineColor,previewBackground)<3)contrastWarnings.push('Kontras warna lis atau garis dan dasar rendah.');
+ return {model,notes,material,materialOverride,preset,background,text:ink,nip,border,previewBackground,nipColor,borderColor,lineColor,contrastWarnings};
+}
+function normalizeMaterial(value){
+ const input=optionalText(value).toLowerCase(),aliases={acrylic:'Akrilik',brass:'Kuningan',stnl:'Stainless',kun:'Kuningan','stainless steel':'Stainless'};
+ if(!input||input==='auto'||input==='otomatis')return '';
+ const material=DESIGN_MATERIALS.find(field=>field.toLowerCase()===input)||aliases[input];
+ if(!material||!DESIGN_MATERIALS.includes(material))throw new Error('Bahan harus Akrilik, Kuningan, atau Stainless.');
+ return material;
+}
+function normalizePreset(value){
+ const input=optionalText(value).toLowerCase(),aliases={standar:'standard','hitam putih':'standard','putih hitam':'reverse','balik hitam/putih':'reverse',emas:'gold','hitam emas':'gold','hitam + gold':'gold','bahan asli':'material','ikut warna bahan':'material',kustom:'custom','warna custom':'custom'};
+ const preset=input&&(Object.hasOwn(DESIGN_PRESETS,input)?input:Object.keys(DESIGN_PRESETS).find(k=>DESIGN_PRESETS[k].toLowerCase()===input)||aliases[input]);
+ if(!input)return 'standard';
+ if(!preset||!Object.hasOwn(DESIGN_PRESETS,preset))throw new Error('Tampilan harus Standar, Reverse, Gold, Bahan Asli, atau Kustom.');
+ return preset;
+}
+function normalizeDesignColor(field,value){
+ const input=optionalText(value).toLowerCase(),labels={background:'Warna Dasar',text:'Warna Tulisan',nip:'Warna NIP',border:'Warna Lis'};
+ const named={hitam:'#000000',black:'#000000',putih:'#ffffff',white:'#ffffff',emas:'#c9a227',gold:'#c9a227',silver:'#c5ccd3',perak:'#c5ccd3',merah:'#b52336',biru:'#214c91',hijau:'#237147',navy:'#15243d'};
+ const aliases=field==='background'?{material:'material',bahan:'material','bahan asli':'material','ikut warna bahan':'material'}:field==='text'?{}:{text:'text',tulisan:'text','ikut tulisan':'text','ikut warna nama':'text'};
+ const color=(Object.hasOwn(named,input)?named[input]:null)||(Object.hasOwn(aliases,input)?aliases[input]:null)||input;
+ if(!color||HEX_COLOR.test(color)||Object.hasOwn(aliases,input))return color;
+ throw new Error(labels[field]+' harus dalam format #RRGGBB'+(field==='background'?', atau Bahan Asli':field==='text'?'':', atau Ikut Tulisan')+'.');
+}
+function printGroup(order){
+ const {material,background}=designFor(order);
+ if(!material||(background==='material'&&!MATERIAL_BACKGROUND[material]))return 'review';
+ return material==='Akrilik'?'acrylic':'metal';
+}
+function encodeDesign(order={},chosen={},models){
+ const current=designFor(order),effective=Object.hasOwn(chosen,'model')?chosen.model:current.model;
+ const logical=modelNumber(effective),config={};
+ let model;
+ if(logical===11){
+  const configured=Array.isArray(models)?models.filter(m=>modelNumber(m)===11):[];
+  const physical=Array.isArray(models)?models.filter(m=>modelNumber(m)===1):[];
+  if(configured.length){model=configured.find(m=>text(m).toLowerCase()===text(effective).toLowerCase())||configured[0];}
+  else if(Array.isArray(models)){
+   const defaultModel=physical.find(m=>text(m).toLowerCase()==='model 1')||(physical.length===1?physical[0]:null);
+   if(!defaultModel)throw new Error('Model 11 memerlukan Model 1 yang sah di Pengaturan pusat.');
+   model=defaultModel;config.model=11;
+  }else if(modelNumber(order.model)===1){model=order.model;config.model=11;}
+  else{model=MODEL_11;}
+ }else{
+  if(Array.isArray(models)&&text(effective)===text(order.model)&&modelLayout(effective))model=order.model;
+  else if(Array.isArray(models))model=normalizeModel(effective,models);
+  else if(modelLayout(effective))model=text(effective);
+  else throw new Error('Pilih Model 1–11 untuk pesanan.');
+ }
+ const materialInput=Object.hasOwn(chosen,'materialOverride')?chosen.materialOverride:Object.hasOwn(chosen,'material')?chosen.material:current.materialOverride;
+ const materialOverride=normalizeMaterial(materialInput),material=materialOverride||inferredMaterial(order.sku);
+ if(materialOverride)config.material=materialOverride;
+ const customColors={};
+ for(const field of DESIGN_FIELDS){if(Object.hasOwn(chosen,field))customColors[field]=normalizeDesignColor(field,chosen[field]);}
+ const preset=Object.hasOwn(chosen,'preset')?normalizePreset(chosen.preset):Object.values(customColors).some(Boolean)?'custom':current.preset;
+ if(preset!=='standard')config.preset=preset;
+ const colors=preset==='custom'?Object.fromEntries(DESIGN_FIELDS.map(k=>[k,customColors[k]||(Object.hasOwn(customColors,k)?DESIGN_COLORS.standard[k]:current[k])])):DESIGN_COLORS[preset];
+ if(colors.background==='material'&&!MATERIAL_BACKGROUND[material])throw new Error('Warna dasar bahan asli hanya tersedia untuk Kuningan atau Stainless. Pilih bahan lebih dahulu.');
+ if(preset==='custom')for(const field of DESIGN_FIELDS){if(colors[field]!==DESIGN_COLORS.standard[field])config[field]=colors[field];}
+ const human=Object.hasOwn(chosen,'notes')?String(chosen.notes??''):current.notes;
+ if(/^\s*=/.test(human))throw new Error('Catatan tidak boleh diawali tanda =.');
+ let notes=human;
+ if(Object.keys(config).length){
+  // The existing backend trims both ends of notes. Keep any intentional leading whitespace in the suffix.
+  const leading=human.match(/^\s+/)?.[0]||'',body=human.slice(leading.length);
+  if(leading)config.leading=leading;
+  notes=`${body}${body?'\n':''}${DESIGN_SUFFIX}${JSON.stringify(config)}]]`;
+ }
+ if(notes.length>2000)throw new Error('Catatan dan pengaturan desain melebihi batas 2.000 karakter.');
+ return {model,notes};
+}
+function inferModel(x){const n=designFor(x).notes.toLowerCase(),logo=!!text(x.logo),nip=!!text(x.nip),plain=/polos|tanpa lis/.test(n),line=/line|garis/.test(n);
+ if(!logo&&!nip&&!plain&&/\b(?:lis|bingkai)\s+tipis\b/.test(n))return MODEL_11;
  const names={1:'Lis + Nama',2:'Lis + Nama + NIP',3:'Lis + Logo + Nama',4:'Lis + Logo + Nama + NIP',5:'Lis + Logo + Nama + Line + NIP',6:'Polos + Nama',7:'Polos + Nama + NIP',8:'Polos + Logo + Nama',9:'Polos + Logo + Nama + NIP',10:'Polos + Logo + Nama + Line + NIP'};
  const i=plain?(logo?(nip?(line?10:9):8):(nip?7:6)):(logo?(nip?(line?5:4):3):(nip?2:1));return `Model ${i} (${names[i]})`;}
 function parsePayload(raw){
@@ -54,34 +179,46 @@ function parsePayload(raw){
 function inferHook(sku){const s=text(sku).toUpperCase();return /(?:^|[_-])PEN$/.test(s)?'Peniti':/(?:^|[_-])MAG$/.test(s)?'Magnet':/(?:^|[_-])PIN$/.test(s)?'Paku / Pin':'';}
 const BULK_COLUMNS=['mp','name','nip','model','hook','logo','resi','sku','notes'];
 const BULK_LABELS=['NP','Nama','NIP','Model','Pengait','Logo','Resi','SKU','Catatan'];
+const BULK_DESIGN_COLUMNS=['materialOverride','preset','background','text','nipColor','border'];
+const BULK_DESIGN_LABELS=['Bahan','Tampilan','Warna Dasar','Warna Tulisan','Warna NIP','Warna Lis'];
 const LEGACY_COLUMNS=['mp','resi','sku','name','nip','logo','hook','model','notes'];
 const optionalText=v=>/^[-–—]$/.test(text(v))?'':text(v);
 function modelNumber(value){const m=text(value).match(/^(?:Model\s*)?(\d+)(?:\s|\(|$)/i);return m?Number(m[1]):0;}
 function modelLayout(value){
- const number=modelNumber(value);if(number<1||number>10)return null;
+ const number=modelNumber(value);if(number===11)return {number,border:true,logo:false,nip:false,divider:false,spaced:false,thin:true};if(number<1||number>10)return null;
  return {number,border:number<=5,logo:[3,4,5,8,9,10].includes(number),nip:[2,4,5,7,9,10].includes(number),divider:number===5||number===10,spaced:number===6||number===8};
 }
 function nametagSvg(order={}){
- const layout=modelLayout(order.model);if(!layout)return '<span class="model-missing">Pilih Model 1–10 untuk melihat pratinjau.</span>';
+ const design=designFor(order),layout=modelLayout(design.model);if(!layout)return '<span class="model-missing">Pilih Model 1–11 untuk melihat pratinjau.</span>';
  const name=text(order.name)||'NAMA NAMETAG',raw=text(order.nip),nip=/^\d[\d .-]*$/.test(raw)?'NIP. '+raw:raw;
- const left=layout.logo?101:23,right=layout.border?371:375,width=right-left,x=(left+right)/2;
- const lettering=(value,y,size,spacing=0,swis=false)=>{
+ const left=layout.logo?101:23,right=layout.thin?369:layout.border?371:375,width=right-left,x=(left+right)/2;
+ const svgColor=color=>color==='#ffffff'?'white':color==='#000000'?'black':color;
+ const background=svgColor(design.previewBackground),line=svgColor(design.lineColor),border=svgColor(design.borderColor);
+ const lettering=(value,y,size,spacing=0,swis=false,color=design.text)=>{
   // Screen preview follows the Corel reference: Arial regular; NIP designs use a Swiss/Helvetica-compatible face.
   const units=Array.from(value).reduce((sum,c)=>sum+(/[ilI1.,' ]/.test(c)?.28:/[MWmw@]/.test(c)?.85:.57),0),face=swis?'Swis721 BT, Swiss 721 BT, Nimbus Sans, Helvetica, Arial, sans-serif':'Arial, Arimo, Liberation Sans, sans-serif',factor=swis?1:1.02;
   const length=Math.min(width,Math.max(1,units*size*factor+Math.max(0,Array.from(value).length-1)*spacing));
-  return `<text x="${x}" y="${y}" fill="white" text-anchor="middle" font-family="${face}" font-weight="400" font-size="${size}" textLength="${length.toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(value)}</text>`;
+  return `<text x="${x}" y="${y}" fill="${svgColor(color)}" text-anchor="middle" font-family="${face}" font-weight="400" font-size="${size}" textLength="${length.toFixed(1)}" lengthAdjust="spacingAndGlyphs">${esc(value)}</text>`;
  };
  const logoLeft=layout.border?10.12-.5:0,logoRight=layout.divider?88-3.66/2:left;
  const logoCenter=(logoLeft+logoRight)/2;
  const logo=layout.logo?`<g class="preview-logo" aria-label="Penanda posisi logo"><circle cx="${logoCenter}" cy="50" r="28" fill="#182c39" stroke="#d2b66e" stroke-width="2"/><text x="${logoCenter}" y="54" text-anchor="middle" fill="white" font-family="sans-serif" font-size="12" font-weight="700">LOGO</text></g>`:'';
- const shortSpacing=Array.from(name).filter(c=>/\p{L}/u.test(c)).length<8&&!/(?:\s)/u.test(name.trim())?13.3:0; return `<svg xmlns="http://www.w3.org/2000/svg" class="nametag-svg" viewBox="0 0 392 100" role="img" aria-label="${esc('Model '+layout.number+' · '+name+(layout.nip&&nip?' · '+nip:''))}" data-model-number="${layout.number}"><title>${esc('Model '+layout.number+' — '+name)}</title>${layout.border?'<rect class="preview-border" x="0.25" y="0.25" width="391.5" height="99.5" fill="white" stroke="#555" stroke-width="0.5"/><rect x="10.12" y="10.12" width="371.76" height="79.76" fill="black" stroke="black" stroke-width="1"/>':'<rect width="392" height="100" fill="black"/>'}${logo}${layout.divider?`<path class="preview-divider" d="M88 ${layout.border?10.1:0}V${layout.border?89.9:100}" stroke="white" stroke-width="3.66"/>`:''}${lettering(name,layout.nip?45:63,layout.nip?36.1:48.2,shortSpacing,layout.nip)}${layout.nip?`<path class="preview-nip-line" d="M${left} 55.2H${right}" stroke="white" stroke-width="3.66"/>${nip?lettering(nip,82,22.4,0,true):''}`:''}</svg>`;
+ const base=`<rect width="392" height="100" fill="${background}"/>`;
+ const frame=layout.thin?`${base}<rect class="preview-border" x="1.47" y="1.47" width="389.06" height="97.06" fill="none" stroke="${border}" stroke-width="2.94"/>`:layout.border?`<rect class="preview-border" x="0.25" y="0.25" width="391.5" height="99.5" fill="${border}" stroke="#555" stroke-width="0.5"/><rect x="10.12" y="10.12" width="371.76" height="79.76" fill="${background}" stroke="${background}" stroke-width="1"/>`:base;
+ const shortSpacing=Array.from(name).filter(c=>/\p{L}/u.test(c)).length<8&&!/(?:\s)/u.test(name.trim())?13.3:0;
+ return `<svg xmlns="http://www.w3.org/2000/svg" class="nametag-svg" viewBox="0 0 392 100" role="img" aria-label="${esc('Model '+layout.number+' · '+name+(layout.nip&&nip?' · '+nip:''))}" data-model-number="${layout.number}"><title>${esc('Model '+layout.number+' — '+name)}</title>${frame}${logo}${layout.divider?`<path class="preview-divider" d="M88 ${layout.border?10.1:0}V${layout.border?89.9:100}" stroke="${line}" stroke-width="3.66"/>`:''}${lettering(name,layout.nip?45:63,layout.nip?36.1:48.2,shortSpacing,layout.nip)}${layout.nip?`<path class="preview-nip-line" d="M${left} 55.2H${right}" stroke="${line}" stroke-width="3.66"/>${nip?lettering(nip,82,22.4,0,true,design.nipColor):''}`:''}</svg>`;
 }
-function modelList(models){return models.filter(m=>modelNumber(m)>=1&&modelNumber(m)<=10).slice().sort((a,b)=>modelNumber(a)-modelNumber(b));}
+function modelList(models=[]){
+ const valid=(Array.isArray(models)?models:[]).filter(m=>modelLayout(m));
+ if(!valid.some(m=>modelNumber(m)===11))valid.push(MODEL_11);
+ return valid.sort((a,b)=>modelNumber(a)-modelNumber(b));
+}
 function normalizeModel(value,models){
- if(modelNumber(value)>10)throw new Error('Katalog John Store hanya Model 1 sampai 10.');
+ if(modelNumber(value)>11)throw new Error('Katalog John Store hanya Model 1 sampai 11.');
  models=modelList(models);
  const input=optionalText(value),exact=models.find(m=>text(m).toLowerCase()===input.toLowerCase());
  if(exact)return exact;
+ if(modelNumber(input)===11)return models.find(m=>modelNumber(m)===11);
  const number=input.match(/^(?:model\s*)?0*(\d{1,2})$/i);
  if(number){const found=models.filter(m=>{const n=text(m).match(/^Model\s+(\d+)(?:\s|$|\()/i);return n&&Number(n[1])===Number(number[1]);});if(found.length===1)return found[0];}
  throw new Error(input?'Model "'+input+'" belum cocok dengan daftar Pengaturan.':'Model wajib diisi.');
@@ -93,7 +230,7 @@ function normalizeHook(value,hooks){
  throw new Error(input?'Pengait "'+input+'" belum terdaftar. Gunakan M/Magnet atau P/Peniti.':'Pengait wajib diisi.');
 }
 function bulkHeader(cells){
- const aliases={mp:['np','nonp','nomornp','npnomorpesanan','nomorpesanannp','nomorpesanan','nopesanan','orderid','mp','nomp'],name:['nama','name'],nip:['nip','nipjabatan','jabatan'],model:['model'],hook:['pengait','hook'],logo:['logo','logoinstansi'],resi:['resi','noresi','nomorresi'],sku:['sku','skutoko'],notes:['catatan','catatancustom','notes']};
+ const aliases={mp:['np','nonp','nomornp','npnomorpesanan','nomorpesanannp','nomorpesanan','nopesanan','orderid','mp','nomp'],name:['nama','name'],nip:['nip','nipjabatan','jabatan'],model:['model'],hook:['pengait','hook'],logo:['logo','logoinstansi'],resi:['resi','noresi','nomorresi'],sku:['sku','skutoko'],notes:['catatan','catatancustom','notes'],materialOverride:['bahan','material','bahanpesanan'],preset:['tampilan','preset','presetwarna','desain'],background:['warnadasar','warnalatar','warnalatarbelakang','background','backgroundcolor'],text:['warnatulisan','warnanama','textcolor'],nipColor:['warnanip','warnajabatan','nipcolor'],border:['warnalis','warnaborder','bordercolor']};
  return cells.map(c=>Object.keys(aliases).find(k=>aliases[k].includes(text(c).toLowerCase().replace(/[^a-z0-9]/g,''))));
 }
 // Quoted TSV cells may contain tabs/newlines. Identifier values never become numbers.
@@ -125,7 +262,7 @@ function parseBulk(raw,snapshot,layout='standard'){
  let records;try{records=bulkRecords(raw);}catch(e){result.errors.push(e.message);return result;}
  let columns=layout==='legacy'?LEGACY_COLUMNS:BULK_COLUMNS;
  if(records.length){const mapped=bulkHeader(records[0].cells);if(mapped.filter(Boolean).length>=3){
-  if(new Set(mapped).size!==mapped.length||mapped.some(x=>!x)||!['mp','name','model','hook'].every(k=>mapped.includes(k))){result.errors.push('Judul harus unik dan memuat NP, Nama, Model, Pengait. Kolom NIP, Logo, Resi, SKU, Catatan boleh tidak disertakan.');return result;}
+  if(new Set(mapped).size!==mapped.length||mapped.some(x=>!x)||!['mp','name','model','hook'].every(k=>mapped.includes(k))){result.errors.push('Judul harus unik dan memuat NP, Nama, Model, Pengait. Kolom NIP, Logo, Resi, SKU, Catatan, Bahan, Tampilan, dan warna bersifat opsional.');return result;}
   columns=mapped;records.shift();result.format='header';
  }}
  if(!records.length){result.errors.push('Tempel minimal satu baris pesanan di bawah judul.');return result;}
@@ -136,7 +273,12 @@ function parseBulk(raw,snapshot,layout='standard'){
  for(const record of records){
   const row={line:record.line,data:Object.fromEntries(BULK_COLUMNS.map(k=>[k,''])),errors:[],warnings:[]};result.rows.push(row);
   if(record.cells.length!==columns.length){row.errors.push('Ditemukan '+record.cells.length+' kolom; sesuai format/judul harus '+columns.length+'. Gunakan TAB jika catatan memuat |.');continue;}
-  columns.forEach((field,i)=>row.data[field]=optionalText(record.cells[i]));const d=row.data;
+  const d=row.data,designInput={};
+  columns.forEach((field,i)=>{
+   const value=optionalText(record.cells[i]);
+   if(!BULK_DESIGN_COLUMNS.includes(field))d[field]=value;
+   else if(value)designInput[field==='nipColor'?'nip':field]=value;
+  });
   for(const field of BULK_COLUMNS){if(d[field].startsWith('='))row.errors.push(BULK_LABELS[BULK_COLUMNS.indexOf(field)]+' tidak boleh diawali =.');if(d[field].length>(field==='notes'?2000:500))row.errors.push('Teks '+BULK_LABELS[BULK_COLUMNS.indexOf(field)]+' terlalu panjang.');}
   try{validateIdentifiers(d);}catch(e){row.errors.push(e.message);}
   for(const field of ['mp','resi']){
@@ -144,9 +286,24 @@ function parseBulk(raw,snapshot,layout='standard'){
    d[field]=key(d[field].replace(/^'(?=[A-Za-z0-9])/ ,''));
   }
   if(!d.mp)row.errors.push('NP (Nomor Pesanan) wajib diisi.');if(!d.name)row.errors.push('Nama wajib diisi.');
-  try{d.model=normalizeModel(d.model,settings.models);}catch(e){row.errors.push(e.message);}
+  let effective;
+  try{effective=normalizeModel(d.model,settings.models);}catch(e){row.errors.push(e.message);}
   try{d.hook=normalizeHook(d.hook,settings.hooks);}catch(e){row.errors.push(e.message);}
   const sku=(settings.skus||[]).find(s=>s.toLowerCase()===d.sku.toLowerCase());if(sku)d.sku=sku;
+  if(effective){
+   try{
+    if(designInput.preset){
+     const base=DESIGN_COLORS[normalizePreset(designInput.preset)];
+     const hasOverrides=base&&DESIGN_FIELDS.some(k=>designInput[k]&&normalizeDesignColor(k,designInput[k])!==base[k]);
+     if(hasOverrides)Object.assign(designInput,{...base,...designInput,preset:'custom'});
+    }
+    Object.assign(d,encodeDesign({...d,model:effective},{model:effective,...designInput},settings.models));
+    const design=designFor(d);
+    if(!design.material)row.errors.push('SKU memuat STNL dan KUN. Isi kolom Bahan dengan pilihan manual.');
+    else row.warnings.push(...design.contrastWarnings);
+    if(modelLayout(design.model)?.thin&&(d.nip||d.logo))row.warnings.push('Model 11 hanya mencetak nama dan lis tipis. NIP atau logo tetap tercatat.');
+   }catch(e){row.errors.push(e.message);}
+  }
   const inferred=inferHook(d.sku);if(inferred&&d.hook&&inferred!==d.hook)row.warnings.push('Pengait '+d.hook+' berbeda dari akhiran SKU '+inferred+'. Periksa perubahan pesanan.');
   if(d.mp){try{orderMatch(snapshot,d);}catch(e){row.errors.push(e.message);}}
   if(d.resi){if(tracking.has(d.resi)&&tracking.get(d.resi)!==d.mp)row.errors.push('Resi juga digunakan NP lain di pusat atau impor ini.');else tracking.set(d.resi,d.mp);}
@@ -156,13 +313,13 @@ function parseBulk(raw,snapshot,layout='standard'){
  }
  return result;
 }
-function bulkTemplate(){return BULK_LABELS.join('\t')+'\n';}
+function bulkTemplate(){return [...BULK_LABELS,...BULK_DESIGN_LABELS].join('\t')+'\n';}
 function bulkPrompt(settings){return [
  'Rapikan pesanan berikut untuk Impor massal NametagFlow John Store.',
  '',
  'TUJUAN OUTPUT',
  'Keluarkan HANYA satu blok teks berformat TAB/TSV, tanpa tabel Markdown, tanpa bullet, tanpa penjelasan sebelum atau sesudah data.',
- 'Tepat 9 kolom dalam urutan:',BULK_LABELS.join('\t'),
+ 'Tepat 15 kolom TAB dengan baris judul berikut:',bulkTemplate().trimEnd(),
  'Satu baris = satu nametag. Pertahankan jumlah item, termasuk item/nama yang sama. Jangan gabungkan atau menghapus duplikat.',
  '',
  'ATURAN SUMBER DATA & REVISI TERBARU — WAJIB',
@@ -171,7 +328,7 @@ function bulkPrompt(settings){return [
  '3. KHUSUS NAMA: jika ada nama di Catatan Pesanan lalu ada nama/koreksi nama di chat yang lebih baru, gunakan nama dari chat terbaru. Jika nama berubah beberapa kali, selalu ambil nama paling terakhir yang relevan untuk nametag tersebut.',
  '   Contoh: Catatan Pesanan “Nama: ANDI”, lalu chat terbaru “nama BUDI” -> gunakan BUDI.',
  '4. Jangan memakai nama penerima, nama akun, nama pengirim chat, atau nama pada alamat sebagai Nama nametag kecuali jelas disebut sebagai tulisan nametag.',
- '5. Revisi eksplisit terbaru seperti “ganti nama jadi…”, “yang benar…”, “pakai nama…”, “pengaitnya ganti…”, atau “modelnya…” mengalahkan data yang lebih lama.',
+ '5. Gunakan revisi eksplisit paling baru, termasuk revisi nama, pengait, model, bahan, dan warna untuk nametag yang sama.',
  '6. Jika ada beberapa nametag dalam satu NP, cocokkan revisi ke item yang dimaksud. Jangan memindahkan nama/revisi ke item lain.',
  '',
  'ATURAN PENULISAN NAMA — WAJIB',
@@ -188,7 +345,7 @@ function bulkPrompt(settings){return [
  '- NP, Nama, Model, dan Pengait harus jelas.',
  '',
  'ATURAN MODEL — BACA CIRI SATU PER SATU',
- 'Katalog hanya Model 1–10. Tidak ada Model 11. Jika customer/sumber menyebut nomor model secara eksplisit, ikuti model eksplisit TERBARU. Jika model tidak disebut, tentukan hanya dari fitur yang benar-benar diminta.',
+ 'Katalog berisi Model 1–11. Jika customer/sumber menyebut nomor model secara eksplisit, ikuti model eksplisit TERBARU. Jika model tidak disebut, tentukan hanya dari fitur yang benar-benar diminta.',
  '',
  'Model 1 = LIS LUAR + NAMA saja. Tidak ada logo/NIP. DEFAULT: jika customer HANYA mengirim nama dan tidak ada request model/fitur lain, WAJIB pilih Model 1.',
  'Model 2 = LIS LUAR + NAMA + NIP/jabatan. Tidak ada logo. Nama + NIP tanpa request lain -> Model 2.',
@@ -200,6 +357,7 @@ function bulkPrompt(settings){return [
  'Model 8 = POLOS/TANPA LIS LUAR + LOGO + NAMA. Tidak ada NIP.',
  'Model 9 = POLOS/TANPA LIS LUAR + LOGO + NAMA + NIP/jabatan. Tidak ada line vertikal.',
  'Model 10 = POLOS/TANPA LIS LUAR + LOGO + NAMA + LINE VERTIKAL + NIP/jabatan. Line = garis vertikal pembatas logo. Gunakan hanya jika Model 10/line vertikal disebut atau diminta.',
+ 'Model 11 = NAMA + LIS TIPIS. Tanpa logo dan tanpa NIP. Gunakan hanya jika Model 11 disebut atau lis tipis diminta secara eksplisit untuk nama saja.',
  '',
  'RINGKASAN PEMILIHAN MODEL JIKA MODEL TIDAK DISEBUT',
  '- Nama saja -> Model 1.',
@@ -212,6 +370,12 @@ function bulkPrompt(settings){return [
  '',
  'Daftar model yang diterima aplikasi:',...modelList(settings.models),
  '',
+ 'BAHAN DAN WARNA — HANYA ISI JIKA DIMINTA SECARA EKSPLISIT',
+ '- Bahan tersedia: Akrilik, Kuningan, Stainless. Isi sesuai bahan yang jelas disebut; jika tidak ada permintaan bahan yang eksplisit, biarkan kosong. Aplikasi membaca STNL atau KUN dari SKU. Jika keduanya muncul, jangan menebak bahan.',
+ '- Tampilan: standard (hitam/tulisan putih), reverse (putih/tulisan hitam), gold (hitam/tulisan emas), material (warna bahan asli/tulisan hitam), atau custom. Biarkan kosong kecuali kombinasi diminta secara eksplisit.',
+ '- Untuk warna kustom, pakai #RRGGBB (hitam #000000, putih #FFFFFF, emas #C9A227). Warna Dasar boleh material untuk Kuningan atau Stainless. Warna NIP dan Warna Lis boleh text untuk mengikuti warna tulisan.',
+ '- Jangan menebak warna dari logo, foto, atau SKU. Biarkan kolom warna yang tidak diminta kosong. Jangan mengisi token atau kode internal penyimpanan desain pada Catatan.',
+ '',
  'PENGAIT',
  '- Nilai yang diterima: '+settings.hooks.join(', ')+'. M/MAG = Magnet. P/PEN = Peniti.',
  '- Ikuti pengait yang disebut eksplisit paling baru. Jangan biarkan SKU lama menimpa revisi pengait dari chat.',
@@ -222,8 +386,8 @@ function bulkPrompt(settings){return [
  '- Pastikan nama yang dipakai adalah nama TERBARU jika Catatan Pesanan dan chat berbeda.',
  '- Pastikan nama lowercase semua sudah menjadi UPPERCASE, kecuali ada instruksi jangan diubah/lowercase.',
  '- Pastikan nama saja tanpa request lain = Model 1.',
- '- Pastikan Model 1–5 berlis; Model 6–10 polos; hanya Model 5/10 yang memiliki line vertikal.',
- '- Pastikan tepat 9 kolom TAB setiap baris.',
+ '- Pastikan Model 1–5 berlis; Model 6–10 polos; Model 11 berlis tipis. Hanya Model 5/10 yang memiliki line vertikal.',
+ '- Pastikan tepat 15 kolom TAB setiap baris, dengan kolom bahan/tampilan/warna kosong jika tidak diminta.',
  '- Jangan menambahkan komentar apa pun di luar blok data.',
  '',
  'DATA PESANAN:',
@@ -275,6 +439,6 @@ function checkBatchResponse(batch,result){
  if(seen.size!==expected.size||!result.results.length)fail();
  return result;
 }
-root.NFCore={CATALOG_IMAGE,WEB_BUILD,ENDPOINT,key,text,uid,esc,request,retryable,validEndpoint,fields,scientificNumber,validateIdentifiers,productionDay,groupKey,groupOrders,packingSignature,overlay,orderMatch,inferModel,parsePayload,inferHook,normalizeModel,normalizeHook,modelList,modelNumber,modelLayout,nametagSvg,parseBulk,bulkTemplate,bulkPrompt,BULK_COLUMNS,BULK_LABELS,readyOperations,repairPendingDependencies,queueOperations,checkAcknowledgment,applyAcknowledgment,checkBatchResponse};
+root.NFCore={CATALOG_IMAGE,WEB_BUILD,ENDPOINT,key,text,uid,esc,request,retryable,validEndpoint,fields,scientificNumber,validateIdentifiers,productionDay,groupKey,groupOrders,packingSignature,overlay,orderMatch,inferModel,parsePayload,inferHook,normalizeModel,normalizeHook,modelList,modelNumber,modelLayout,nametagSvg,DESIGN_MATERIALS,DESIGN_PRESETS,designFor,encodeDesign,printGroup,parseBulk,bulkTemplate,bulkPrompt,BULK_COLUMNS,BULK_LABELS,BULK_DESIGN_COLUMNS,BULK_DESIGN_LABELS,readyOperations,repairPendingDependencies,queueOperations,checkAcknowledgment,applyAcknowledgment,checkBatchResponse};
 if(typeof module!=='undefined')module.exports=root.NFCore;
 })(typeof globalThis!=='undefined'?globalThis:this);

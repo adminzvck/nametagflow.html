@@ -3,6 +3,7 @@
 'use strict';
 const C=root.NFCore,F=root.NFPrintFont,L=root.NFLocalFonts,BUILD='13.8.14',MM=72/25.4;
 const ALIGNED_LOGO_PLACEMENT='aligned-v1',CENTERED_LOGO_PLACEMENT='centered-v2',BLACK_FIELD_INSET=2.075;
+const BLACK='#000000',WHITE='#ffffff',THIN_BORDER_WIDTH=.6;
 const LEGACY_DEFAULTS={pageWidth:210,pageHeight:290,tagWidth:80.4,tagHeight:20.4,margin:8,gapX:3,gapY:2,nameHeight:7.5,nameNipHeight:5.4,nipHeight:3.1,shortSpacing:.8,condense:.62,cropMarks:true,layoutMode:'grid',designVersion:'13.6'};
 const V13_7_DEFAULTS={pageWidth:210,pageHeight:290,tagWidth:80.4,tagHeight:20.4,margin:11.85,gapX:.85,gapY:.25,nameHeight:7.5,nameNipHeight:5.4,nipHeight:3.1,shortSpacing:2.4,condense:.86,cropMarks:false,layoutMode:'corel29',designVersion:'13.7'};
 const V13_8_DEFAULTS={pageWidth:210,pageHeight:290,tagWidth:80.4,tagHeight:20.4,margin:11.85,gapX:.85,gapY:.25,nameHeight:6.771,nameNipHeight:5.294,nipHeight:3.290,shortSpacing:2.734,condense:1,cropMarks:false,layoutMode:'corel29',designVersion:'13.8.2'};
@@ -51,12 +52,32 @@ function logoImageInfo(asset){
  if(!width||!height||width*height>40000000||asset.width!==width||asset.height!==height)throw new Error('Ukuran atau isi logo tidak sesuai. Unggah ulang gambar asli.');
  return{width,height};
 }
-function checkLogoPixels(pixels){
- let visible=false,contrast=false;for(let i=0;i<pixels.length;i+=4){const alpha=pixels[i+3]/255;if(alpha>.03)visible=true;if(Math.max(pixels[i],pixels[i+1],pixels[i+2])*alpha>12)contrast=true;}
+function checkLogoPixels(pixels,backgrounds=[BLACK]){
+ const colors=[...new Set(backgrounds.length?backgrounds:[BLACK])].map(hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)));
+ const unmatched=new Set(colors.keys());
+ let visible=false;
+ for(let i=0;i<pixels.length;i+=4){
+  const alpha=pixels[i+3]/255;
+  if(alpha>.03)visible=true;
+  for(const index of unmatched){
+   const [r,g,b]=colors[index];
+   if(Math.max(Math.abs(pixels[i]-r),Math.abs(pixels[i+1]-g),Math.abs(pixels[i+2]-b))*alpha>12)unmatched.delete(index);
+  }
+  if(visible&&!unmatched.size)break;
+ }
  if(!visible)throw new Error('Logo seluruhnya transparan. Pilih gambar yang terlihat.');
- if(!contrast)throw new Error('Logo terlalu gelap pada latar hitam. Gunakan logo putih/berwarna atau berlatar terang.');
+ if(unmatched.size){
+  const [index]=unmatched;
+  if(colors[index].every(channel=>channel===0))throw new Error('Logo terlalu gelap pada latar hitam. Gunakan logo putih/berwarna atau berlatar terang.');
+  throw new Error('Kontras logo terlalu rendah pada salah satu warna latar. Gunakan varian logo yang terlihat jelas.');
+ }
 }
 function signature(o){return JSON.stringify([...['name','nip','model','logo','notes','mp'].map(k=>C.text(o[k])),Number(o.printCount)||1,C.text(o.printCycleId)]);}
+function samePrintedOrder(printed,live){
+ return signature(printed)===signature(live)
+  &&C.printGroup(printed)===C.printGroup(live)
+  &&C.designFor(printed).material===C.designFor(live).material;
+}
 function sameCycle(a,b){return (Number(a.printCount)||1)===(Number(b.printCount)||1)&&C.text(a.printCycleId)===C.text(b.printCycleId);}
 function printableText(value){return C.text(value).normalize('NFC');}
 function nativeFontEngine(engine=BUILD){const v=String(engine||BUILD).split('.').map(Number);return (v[0]||0)>13||((v[0]||0)===13&&((v[1]||0)>8||((v[1]||0)===8&&(v[2]||0)>=6)));}
@@ -72,14 +93,39 @@ function fitText(value,box,height,spacing=0,condense=.86,font=F,proportional=fal
  return{paths:glyphs.map((g,i)=>({d:g.d,x:baseX+positions[i]*compression,y:baseY,sx:sy*condense*compression,sy:finalSy})).filter(g=>g.d),width,compression,spacing:spacing*compression,text:str};
 }
 function proportionalFitEngine(engine=BUILD){const v=String(engine||BUILD).split('.').map(Number);return (v[0]||0)===13&&(v[1]||0)===8&&(v[2]||0)===4;}
+function addBorderBands(shapes,width,height,thickness,fill){
+ const innerHeight=height-2*thickness;
+ shapes.push(
+  {type:'rect',x:0,y:0,w:width,h:thickness,fill},
+  {type:'rect',x:0,y:height-thickness,w:width,h:thickness,fill},
+  {type:'rect',x:0,y:thickness,w:thickness,h:innerHeight,fill},
+  {type:'rect',x:width-thickness,y:thickness,w:thickness,h:innerHeight,fill}
+ );
+}
 function artwork(order,input=DEFAULTS,assets={},preview=false,engine=BUILD){
- const profile=engineProfile(engine),legacy=profile==='legacy',v137=profile==='v13_7',native=nativeFontEngine(engine),s=settings(input,engine),font=fontFor(engine,C.text(order.name)+C.text(order.nip)+'LOGO'),m=C.modelLayout(order.model);if(!m)throw new Error('Pilih model 1–10 untuk '+(order.name||'nametag')+'.');
+ const profile=engineProfile(engine),legacy=profile==='legacy',v137=profile==='v13_7',native=nativeFontEngine(engine),s=settings(input,engine),font=fontFor(engine,C.text(order.name)+C.text(order.nip)+'LOGO');
+ const design=engine===BUILD&&s.materialArtwork!==false?C.designFor(order):null;
+ const m=C.modelLayout(design?.model??order.model);if(!m)throw new Error('Pilih model 1–11 untuk '+(order.name||'nametag')+'.');
  if(!C.text(order.name))throw new Error('Nama nametag belum diisi.');
  C.validateIdentifiers(order);
- const w=s.tagWidth,h=s.tagHeight,inset=m.border?BLACK_FIELD_INSET:0,b={x:inset,y:inset,w:w-2*inset,h:h-2*inset},shapes=[],warnings=[];
- if(m.border){if(legacy)shapes.push({type:'rect',x:.12,y:.12,w:w-.24,h:h-.24,fill:'#ffffff',stroke:'#000000',line:.24});else if(v137)shapes.push({type:'rect',x:.15,y:.15,w:w-.3,h:h-.3,fill:'#ffffff',stroke:'#000000',line:.35});else shapes.push({type:'rect',x:.05,y:.05,w:w-.1,h:h-.1,fill:'#ffffff',stroke:'#000000',line:.1});}
- const blackField=profile==='current'&&m.border?{type:'rect',...b,fill:'#000000',stroke:'#000000',line:.2}:{type:'rect',...b,fill:'#000000'};
- shapes.push(blackField);
+ const w=s.tagWidth,h=s.tagHeight,thinBorder=m.number===11,inset=thinBorder?THIN_BORDER_WIDTH:m.border?BLACK_FIELD_INSET:0;
+ const b={x:inset,y:inset,w:w-2*inset,h:h-2*inset},shapes=[],warnings=[...(design?.contrastWarnings||[])];
+ const background=(design?.background||BLACK).toLowerCase(),textColor=(design?.text||WHITE).toLowerCase();
+ const nipColor=(design?.nipColor||textColor).toLowerCase(),lineColor=(design?.lineColor||textColor).toLowerCase();
+ const borderColor=(design?.border==='text'?textColor:design?.border||WHITE).toLowerCase();
+ const exposed=background==='material';
+ if(thinBorder){
+  addBorderBands(shapes,w,h,THIN_BORDER_WIDTH,borderColor);
+ }else if(m.border){
+  const edge=legacy?.12:v137?.15:.05;
+  const edgeWidth=legacy?.24:v137?.35:.1;
+  if(exposed)addBorderBands(shapes,w,h,inset,borderColor);
+  shapes.push({type:'rect',x:edge,y:edge,w:w-(legacy?.24:v137?.3:.1),h:h-(legacy?.24:v137?.3:.1),...(exposed?{}:{fill:borderColor}),stroke:BLACK,line:edgeWidth});
+ }
+ const field={type:'rect',...b,fill:exposed?design.previewBackground.toLowerCase():background};
+ if(exposed)field.previewOnly=true;
+ else if(profile==='current'&&m.border&&!thinBorder)Object.assign(field,{stroke:background,line:.2});
+ shapes.push(field);
  // v13.8.13: align logo models to the outer tag, so the plain variants
  // retain the same logo positions as their bordered reference examples.
  const referenceLogo=m.logo&&exactCurveEngine(engine),pad=m.border?1.3:2.4,logoW=15.5,dividerX=referenceLogo?17.8:b.x+logoW+1,textLeft=referenceLogo?20.7:m.logo?b.x+logoW+2:b.x+pad,right=referenceLogo?w-4.7:b.x+b.w-pad,available=right-textLeft,maxName=m.logo?55:73,nameW=Math.min(available,maxName),textX=textLeft+(available-nameW)/2;
@@ -88,7 +134,7 @@ function artwork(order,input=DEFAULTS,assets={},preview=false,engine=BUILD){
   if(referenceLogo&&(s.logoPlacement===CENTERED_LOGO_PLACEMENT||s.logoPlacement===ALIGNED_LOGO_PLACEMENT)){
    const box=m.divider?{w:11.4,h:14.4}:m.nip?{w:14.4,h:14}:{w:12.6,h:13.2};
    const height=Math.min(box.h,h-2*(BLACK_FIELD_INSET+.85));
-   const fieldLeft=b.x-(blackField.line||0)/2,columnRight=m.divider?dividerX-dividerStroke/2:textLeft;
+   const fieldLeft=b.x-(field.line||0)/2,columnRight=m.divider?dividerX-dividerStroke/2:textLeft;
    const center=s.logoPlacement===CENTERED_LOGO_PLACEMENT?(fieldLeft+columnRight)/2:10.2;
    rect={x:center-box.w/2,y:(h-height)/2,w:box.w,h:height};
   }
@@ -108,24 +154,25 @@ function artwork(order,input=DEFAULTS,assets={},preview=false,engine=BUILD){
   else if(asset?.omit){warnings.push('Area logo sengaja dikosongkan.');}
   else if(preview){shapes.push({type:'rect',...rect,fill:'#233e50',stroke:'#aac5d6',line:.15});const t=fitText('LOGO',rect,2.1,0,legacy ? .8 : .9,font);shapes.push(...t.paths.map(p=>({type:'path',...p,fill:'#ffffff'})));warnings.push('Unggah logo atau pilih area logo kosong.');}
   else throw new Error('Logo '+(C.text(order.logo)||'Model '+m.number)+' belum diunggah.');
-   if(m.divider)shapes.push({type:'line',x:dividerX,y:b.y,x2:dividerX,y2:b.y+b.h,line:dividerStroke,stroke:'#ffffff'});
+   if(m.divider)shapes.push({type:'line',x:dividerX,y:b.y,x2:dividerX,y2:b.y+b.h,line:dividerStroke,stroke:lineColor});
  }
   const widthScale=m.nip?s.nameNipWidthScale:s.nameWidthScale,rawName=printableText(order.name),letters=Array.from(rawName).filter(c=>/\p{L}/u.test(c)).length,tracking=letters>0&&letters<8&&(profile!=='current'||!/(?:\s)/u.test(rawName.trim()))?s.shortSpacing*widthScale:0,lineY=b.y+b.h*(profile==='current'?.56:.58);
   const nameBox={x:textX,y:b.y+.85,w:nameW,h:m.nip?lineY-b.y-1.65:b.h-1.7},nameFont=profile==='current'&&m.nip?(native&&L&&L.get(swisFontKey(engine),C.text(order.name)+C.text(order.nip))||F.swis||font):font,nameCondense=s.condense*widthScale;
  const name=fitText(order.name,nameBox,m.nip?s.nameNipHeight:s.nameHeight,tracking,nameCondense,nameFont,proportionalFitEngine(engine));
- shapes.push(...name.paths.map(p=>({type:'path',...p,fill:'#ffffff'})));
+ shapes.push(...name.paths.map(p=>({type:'path',...p,fill:textColor})));
  let nipFont=null;
  if(name.compression<.55)warnings.push('Nama sangat panjang; periksa keterbacaan.');
- if(m.nip){shapes.push({type:'line',x:referenceLogo&&m.divider?dividerX:textLeft,y:lineY,x2:referenceLogo&&m.divider?b.x+b.w:right,y2:lineY,line:legacy?.3:referenceLogo&&m.number===9?.5:.75,stroke:'#ffffff'});let raw=printableText(order.nip);if(/^\d[\d .-]*$/.test(raw))raw='NIP. '+raw;
+ if(m.nip){shapes.push({type:'line',x:referenceLogo&&m.divider?dividerX:textLeft,y:lineY,x2:referenceLogo&&m.divider?b.x+b.w:right,y2:lineY,line:legacy?.3:referenceLogo&&m.number===9?.5:.75,stroke:lineColor});let raw=printableText(order.nip);if(/^\d[\d .-]*$/.test(raw))raw='NIP. '+raw;
   nipFont=profile==='current'?(native&&L&&L.get(swisFontKey(engine),raw)||F.swis||font):font;const nipCondense=s.condense*s.nipWidthScale,nip=fitText(raw,{x:textLeft,y:lineY+.85,w:available,h:b.y+b.h-lineY-1.55},s.nipHeight,0,nipCondense,nipFont,proportionalFitEngine(engine));
-  shapes.push(...nip.paths.map(p=>({type:'path',...p,fill:'#ffffff'})));if(!raw)warnings.push('Baris NIP / jabatan kosong.');if(nip.compression<.55)warnings.push('NIP / jabatan sangat panjang; periksa keterbacaan.');
+  shapes.push(...nip.paths.map(p=>({type:'path',...p,fill:nipColor})));if(!raw)warnings.push('Baris NIP / jabatan kosong.');if(nip.compression<.55)warnings.push('NIP / jabatan sangat panjang; periksa keterbacaan.');
  }else if(C.text(order.nip))warnings.push('Model ini tidak menampilkan NIP / jabatan.');
- if(C.text(order.notes))warnings.push('Catatan custom: '+order.notes);
+ const notes=design?.notes??order.notes;
+ if(C.text(notes))warnings.push('Catatan custom: '+notes);
  if(native&&(!L||!L.status(engine).ready))warnings.unshift('Preview sementara memakai font pengganti. Hubungkan '+(boldFontEngine(engine)?'Arial Bold':'Arial Regular')+' dan Swis721 BT '+(swisBoldEngine(engine)?'Bold':'Regular')+' asli sebelum PDF dibuat.');
   return{width:w,height:h,shapes,warnings,nameSizePt:(m.nip?s.nameNipHeight:s.nameHeight)*MM,nameWidth:name.width,nameWidthScale:widthScale,nipWidthScale:m.nip?s.nipWidthScale:null,nameCompression:name.compression,nameSpacing:name.spacing,model:m,font:nameFont.name,nipFont:m.nip?nipFont.name:'',nativeFonts:native&&L?L.status(engine):null};
 }
 function svgShapes(shapes){return shapes.map(p=>{
- if(p.type==='rect')return`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="${p.fill}"${p.stroke?` stroke="${p.stroke}" stroke-width="${p.line}"`:''}/>`;
+ if(p.type==='rect')return`<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" fill="${p.fill??'none'}"${p.stroke?` stroke="${p.stroke}" stroke-width="${p.line}"`:''}/>`;
  if(p.type==='line')return`<path d="M${p.x},${p.y}L${p.x2},${p.y2}" fill="none" stroke="${p.stroke}" stroke-width="${p.line}"/>`;
  if(p.type==='image')return`<image href="${p.data}" xlink:href="${p.data}" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}"/>`;
  return`<path d="${p.d}" fill="${p.fill}" transform="translate(${round(p.x)} ${round(p.y)}) scale(${round(p.sx)} ${round(p.sy)})"/>`;
@@ -134,6 +181,10 @@ function tagSvg(o,s,assets={},preview=true,engine=BUILD){const a=artwork(o,s,ass
 function plan(orders,input,assets={},preview=false,engine=BUILD){
  const s=settings(input,engine),g=grid(s);if(!Array.isArray(orders)||!orders.length)throw new Error('Pilih minimal satu nametag.');if(orders.length>1000)throw new Error('Maksimal 1.000 nametag per lembar kerja cetak.');
  const pages=[],mainCount=g.cols*g.rows;orders.forEach((o,i)=>{const pi=Math.floor(i/g.capacity),slot=i%g.capacity;pages[pi]??=[];let x,y,rotation=0;if(g.mode==='corel29'&&slot>=mainCount){const side=slot-mainCount;x=g.sideLeft;y=g.sideTop+side*(s.tagWidth+g.sideGap);rotation=90;}else{x=g.left+(slot%g.cols)*(s.tagWidth+s.gapX);y=g.top+Math.floor(slot/g.cols)*(s.tagHeight+s.gapY);}pages[pi].push({index:i,order:o,x,y,rotation,art:artwork(o,s,assets,preview,engine)});});return{settings:s,grid:g,pages,engine};
+}
+function jobPlan(job,preview=false){
+ const settings={...job.settings,materialArtwork:job.settings?.materialArtwork===true};
+ return plan(job.orders,settings,jobAssets(job),preview,job.engine||'13.6.0');
 }
 function crops(x,y,w,h){const gap=.4,len=1;return[[x-gap-len,y,x-gap,y],[x,y-gap-len,x,y-gap],[x+w+gap,y,x+w+gap+len,y],[x+w,y-gap-len,x+w,y-gap],[x-gap-len,y+h,x-gap,y+h],[x,y+h+gap,x,y+h+gap+len],[x+w+gap,y+h,x+w+gap+len,y+h],[x+w,y+h+gap,x+w,y+h+gap+len]];}
 function sheetSvg(layout,pageIndex=0){const s=layout.settings,items=layout.pages[pageIndex];return`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${s.pageWidth} ${s.pageHeight}" class="print-sheet" role="img" aria-label="Lembar ${pageIndex+1}"><rect width="${s.pageWidth}" height="${s.pageHeight}" fill="white"/>${items.map(v=>{const group=v.rotation===90?`<g transform="matrix(0 1 -1 0 ${v.x+s.tagHeight} ${v.y})">${svgShapes(v.art.shapes)}</g>`:`<g transform="translate(${v.x} ${v.y})">${svgShapes(v.art.shapes)}</g>`,cw=v.rotation===90?s.tagHeight:s.tagWidth,ch=v.rotation===90?s.tagWidth:s.tagHeight;return group+(s.cropMarks?crops(v.x,v.y,cw,ch).map(([x,y,x2,y2])=>`<path d="M${x},${y}L${x2},${y2}" stroke="#666" stroke-width=".1"/>`).join(''):'');}).join('')}</svg>`;}
@@ -165,13 +216,19 @@ function pdfFontPath(d){
  return out.join('');
 }
 async function pdf(job){
- if(nativeFontEngine(job.engine||BUILD)){if(!L)throw new Error('Modul font lokal belum dimuat. Muat ulang aplikasi.');L.requireReady(job.orders||[],job.engine||BUILD);}
- const lib=root.PDFLib;if(!lib)throw new Error('Mesin PDF belum termuat. Muat ulang halaman.');const layout=plan(job.orders,job.settings,jobAssets(job),false,job.engine||BUILD),doc=await lib.PDFDocument.create();
- doc.setTitle('NametagFlow '+job.id);doc.setSubject('Cetak ukuran asli 100%. '+layout.settings.tagWidth+' x '+layout.settings.tagHeight+' mm. Layout '+layout.settings.layoutMode+'.');doc.setCreator('NametagFlow '+(job.engine||BUILD));doc.setCreationDate(new Date(job.createdAt));doc.setModificationDate(new Date(job.createdAt));
- const color=hex=>hex==='#000000'?lib.grayscale(0):hex==='#ffffff'?lib.grayscale(1):lib.rgb(parseInt(hex.slice(1,3),16)/255,parseInt(hex.slice(3,5),16)/255,parseInt(hex.slice(5,7),16)/255),images=new Map(),fontPaths=new Map(),exactCurves=exactCurveEngine(job.engine||BUILD);
+ const engine=job.engine||'13.6.0';
+ if(nativeFontEngine(engine)){if(!L)throw new Error('Modul font lokal belum dimuat. Muat ulang aplikasi.');L.requireReady(job.orders||[],engine);}
+ const lib=root.PDFLib;if(!lib)throw new Error('Mesin PDF belum termuat. Muat ulang halaman.');const layout=jobPlan(job),doc=await lib.PDFDocument.create();
+ doc.setTitle('NametagFlow '+job.id);doc.setSubject('Cetak ukuran asli 100%. '+layout.settings.tagWidth+' x '+layout.settings.tagHeight+' mm. Layout '+layout.settings.layoutMode+'.');doc.setCreator('NametagFlow '+engine);doc.setCreationDate(new Date(job.createdAt));doc.setModificationDate(new Date(job.createdAt));
+ const color=hex=>hex===BLACK?lib.grayscale(0):hex===WHITE?lib.grayscale(1):lib.rgb(parseInt(hex.slice(1,3),16)/255,parseInt(hex.slice(3,5),16)/255,parseInt(hex.slice(5,7),16)/255),images=new Map(),fontPaths=new Map(),exactCurves=exactCurveEngine(engine);
  for(const items of layout.pages){const s=layout.settings,page=doc.addPage([s.pageWidth*MM,s.pageHeight*MM]),point=(item,x,y)=>item.rotation===90?{x:(item.x+s.tagHeight-y)*MM,y:(s.pageHeight-item.y-x)*MM}:{x:(item.x+x)*MM,y:(s.pageHeight-item.y-y)*MM};
   for(const item of items){for(const p of item.art.shapes){
-   if(p.type==='rect'){if(item.rotation===90){const x=(item.x+s.tagHeight-p.y-p.h)*MM,y=(s.pageHeight-item.y-p.x-p.w)*MM;page.drawRectangle({x,y,width:p.h*MM,height:p.w*MM,color:color(p.fill),...(p.stroke?{borderColor:color(p.stroke),borderWidth:p.line*MM}:{})});}else{const x=(item.x+p.x)*MM,y=(s.pageHeight-item.y-p.y)*MM;page.drawRectangle({x,y:y-p.h*MM,width:p.w*MM,height:p.h*MM,color:color(p.fill),...(p.stroke?{borderColor:color(p.stroke),borderWidth:p.line*MM}:{})});}}
+   if(p.previewOnly)continue;
+   if(p.type==='rect'){
+    const paint={...(p.fill?{color:color(p.fill)}:{}),...(p.stroke?{borderColor:color(p.stroke),borderWidth:p.line*MM}:{})};
+    if(item.rotation===90){const x=(item.x+s.tagHeight-p.y-p.h)*MM,y=(s.pageHeight-item.y-p.x-p.w)*MM;page.drawRectangle({x,y,width:p.h*MM,height:p.w*MM,...paint});}
+    else{const x=(item.x+p.x)*MM,y=(s.pageHeight-item.y-p.y)*MM;page.drawRectangle({x,y:y-p.h*MM,width:p.w*MM,height:p.h*MM,...paint});}
+   }
    else if(p.type==='line'){const a=point(item,p.x,p.y),b=point(item,p.x2,p.y2);page.drawLine({start:a,end:b,thickness:p.line*MM,color:color(p.stroke)});}
    else if(p.type==='image'){if(!images.has(p.data))images.set(p.data,p.data.startsWith('data:image/png')?await doc.embedPng(p.data):await doc.embedJpg(p.data));if(item.rotation===90){const x=(item.x+s.tagHeight-p.y-p.h)*MM,y=(s.pageHeight-item.y-p.x)*MM;page.drawImage(images.get(p.data),{x,y,width:p.w*MM,height:p.h*MM,rotate:lib.degrees(-90)});}else{const x=(item.x+p.x)*MM,y=(s.pageHeight-item.y-p.y)*MM;page.drawImage(images.get(p.data),{x,y:y-p.h*MM,width:p.w*MM,height:p.h*MM});}}
    else{const a=point(item,p.x,p.y);page.pushOperators(lib.pushGraphicsState(),item.rotation===90?lib.concatTransformationMatrix(0,-p.sx*MM,p.sy*MM,0,a.x,a.y):lib.concatTransformationMatrix(p.sx*MM,0,0,p.sy*MM,a.x,a.y));if(exactCurves&&!fontPaths.has(p.d))fontPaths.set(p.d,pdfFontPath(p.d));page.drawSvgPath(exactCurves?fontPaths.get(p.d):p.d,{x:0,y:0,scale:1,color:color(p.fill)});page.pushOperators(lib.popGraphicsState());}
@@ -182,10 +239,17 @@ async function pdf(job){
  return doc.save({useObjectStreams:false});
 }
 function createJob(orders,input,assets={},operator=''){
+ if(!Array.isArray(orders)||!orders.length)throw new Error('Pilih minimal satu nametag.');
+ const groups=new Set(orders.map(C.printGroup));
+ if(groups.has('review'))throw new Error('Periksa SKU atau pilih bahan secara manual sebelum membuat lembar cetak.');
+ if(groups.size!==1)throw new Error('Pisahkan pesanan akrilik dan logam ke lembar cetak masing-masing.');
+ const [paperGroup]=groups;
  if(nativeFontEngine(BUILD)){if(!L)throw new Error('Modul font lokal belum dimuat. Muat ulang aplikasi.');L.requireReady(orders);}
  if(new Set(orders.map(o=>o.id)).size!==orders.length||orders.some(o=>!C.text(o.id)))throw new Error('ID nametag harus unik dan terisi. Nama yang sama tetap boleh memakai ID berbeda.');
- const used={};let hasLogo=false;for(const o of orders){if(!C.modelLayout(o.model)?.logo)continue;hasLogo=true;const key=logoKey(o);if(assets[key])used[key]=clone(assets[key]);}
- const job={version:1,engine:BUILD,id:C.uid('CT-'),createdAt:new Date().toISOString(),operator,orders:orders.map(o=>({id:o.id,revision:o.revision,...C.fields(o)})),settings:settings(hasLogo?{...input,logoPlacement:CENTERED_LOGO_PLACEMENT}:input),assets:used};plan(job.orders,job.settings,job.assets);return job;
+ const used={};let hasLogo=false;for(const o of orders){if(!C.modelLayout(C.designFor(o).model)?.logo)continue;hasLogo=true;const key=logoKey(o);if(assets[key])used[key]=clone(assets[key]);}
+ const printSettings=settings({...input,materialArtwork:true,...(hasLogo?{logoPlacement:CENTERED_LOGO_PLACEMENT}:{})});
+ const job={version:1,engine:BUILD,id:C.uid('CT-'),createdAt:new Date().toISOString(),operator,paperGroup,orders:orders.map(o=>({id:o.id,revision:o.revision,...C.fields(o)})),settings:printSettings,assets:used};
+ jobPlan(job);return job;
 }
 function finishJob(state,id,operator){
  const job=(state.printJobs||[]).find(j=>j.id===id);if(!job)throw new Error('Lembar cetak tidak ditemukan.');if(job.finishSubmittedAt)return job;
@@ -193,7 +257,7 @@ function finishJob(state,id,operator){
  const current=new Map((state.snapshot?.orders||[]).map(o=>[o.id,o])),ops=[];
  for(const printed of job.orders){const live=current.get(printed.id);if(!live)throw new Error(printed.name+' tidak ada di antrean aktif. Periksa data pusat.');
   if(state.pending.some(p=>p.operation.id===printed.id))throw new Error('Tunggu antrean simpan '+printed.name+' selesai sebelum konfirmasi cetak.');
-  if(signature(live)!==signature(printed))throw new Error('Detail atau nomor cetakan '+printed.name+' berubah sejak PDF dibuat. Buat lembar cetak baru dari data terbaru.');
+  if(!samePrintedOrder(printed,live))throw new Error('Detail, bahan, atau nomor cetakan '+printed.name+' berubah sejak PDF dibuat. Buat lembar cetak baru dari data terbaru.');
   if(Number(live.currentStep)===1)ops.push({kind:'upsert',id:live.id,expectedRevision:live.revision,printJobId:job.id,printSignature:signature(printed),data:{...C.fields(live),currentStep:2,isReject:false}});
  }
  C.queueOperations(state,ops,operator);job.moves=ops.map(op=>({id:op.id,opId:state.pending.find(p=>p.operation.id===op.id).operation.opId,confirmed:false}));job.finishSubmittedAt=new Date().toISOString();job.finishedBy=operator;
@@ -205,7 +269,7 @@ function rebaseData(state,op,remote){
  if(!sameCycle(op.data,remote))throw new Error('Detail atau nomor cetakan pusat berbeda dari draf/PDF. Gunakan versi pusat lalu buat lembar cetak terbaru.');
  const jobId=op.printJobId||state.printReceipts?.[op.opId]?.jobId;
  if(!jobId)return op.data;
- if(signature(op.data)!==signature(remote)||(op.printSignature&&op.printSignature!==signature(remote)))throw new Error('Detail atau nomor cetakan pusat berbeda dari PDF. Gunakan versi pusat lalu buat lembar cetak terbaru.');
+ if(!samePrintedOrder(op.data,remote)||(op.printSignature&&op.printSignature!==signature(remote)))throw new Error('Detail, bahan, atau nomor cetakan pusat berbeda dari PDF. Gunakan versi pusat lalu buat lembar cetak terbaru.');
  return{...C.fields(remote),currentStep:Number(remote.currentStep)===1?2:remote.currentStep,isReject:Number(remote.currentStep)===1?false:remote.isReject};
 }
 function cancelOperations(state,ids){state.printReceipts??={};for(const id of ids)state.printReceipts[id]={...state.printReceipts[id],cancelled:true};}
@@ -218,11 +282,19 @@ function exportMoves(job,state){return job.moves?.map(m=>moveState(m,state));}
 function restoreBackup(main,prints,backup,includePending=false){
  const data=backup.print||backup,pending=includePending?(backup.pending||[]):[],jobs=data.jobs||[];
  if(!Array.isArray(pending)||!Array.isArray(jobs))throw new Error('Format antrean atau riwayat cetak tidak valid.');
+ const paperSettings={};
+ if(data.paperSettings!==undefined){
+  if(!data.paperSettings||typeof data.paperSettings!=='object'||Array.isArray(data.paperSettings))throw new Error('Format profil kertas cetak tidak valid.');
+  for(const [group,profile] of Object.entries(data.paperSettings)){
+   if(!['acrylic','metal'].includes(group)||!profile||typeof profile!=='object'||Array.isArray(profile))throw new Error('Format profil kertas cetak tidak valid.');
+   paperSettings[group]=currentSettings(profile);
+  }
+ }
  const opPattern=/^op_[a-zA-Z0-9_-]{8,100}$/,incomingReceipts=data.receipts||{},incomingOperations=backup.operationReceipts||data.operationReceipts||{};
  for(const job of jobs){
   if(typeof job.id!=='string'||!job.id.startsWith('CT-')||!Array.isArray(job.orders)||!Number.isFinite(Date.parse(job.createdAt)))throw new Error('Format lembar cetak tidak valid.');
   if(new Set(job.orders.map(o=>o.id)).size!==job.orders.length)throw new Error('ID nametag berulang dalam lembar backup.');
-  plan(job.orders,job.settings,jobAssets(job),false,job.engine||'13.6.0');
+  jobPlan(job);
   for(const move of job.moves||[])if(!opPattern.test(move.opId)||move.activeOpId&&!opPattern.test(move.activeOpId)||!job.orders.some(o=>o.id===move.id))throw new Error('Hubungan konfirmasi cetak dalam backup tidak valid.');
  }
  for(const p of pending){
@@ -251,11 +323,12 @@ function restoreBackup(main,prints,backup,includePending=false){
  }
  for(const p of main.pending)if(p.operation.printJobId)main.printReceipts[p.operation.opId]??={jobId:p.operation.printJobId,confirmed:false};
  if(data.settings)prints.printSettings=currentSettings(data.settings);
+ if(data.paperSettings!==undefined)prints.printPaperSettings={...prints.printPaperSettings,...paperSettings};
  if(data.assets)prints.printAssets={...(prints.printAssets||{}),...clone(data.assets)};
  C.repairPendingDependencies(main);
 }
 function acknowledge(state,op,result){if(!result?.committed)return;state.printReceipts??={};if(state.printReceipts[op.opId]||op.printJobId)state.printReceipts[op.opId]={jobId:op.printJobId,...state.printReceipts[op.opId],confirmed:true,confirmedAt:new Date().toISOString()};}
 function jobStatus(j,state){if(j.completedAt)return 'Cetak dikonfirmasi';if(j.finishSubmittedAt){const moves=(j.moves||[]).map(m=>moveState(m,state)),left=moves.filter(m=>!m.confirmed&&!m.cancelled);if(!left.length)return moves.some(m=>m.cancelled&&!m.confirmed)?'Cetak dikonfirmasi · perpindahan dibatalkan':'Cetak dikonfirmasi';return left.some(m=>!state.pending.some(p=>p.operation.opId===m.activeOpId&&p.status!=='blocked'))?'Periksa perpindahan di antrean simpan':'Cetak dikonfirmasi · menunggu '+left.length+' penyimpanan';}return j.downloadedAt?'PDF diunduh · belum dikonfirmasi cetak':'Siap diunduh';}
-root.NFPrint={BUILD,exactCurveEngine,pdfFontPath,DEFAULTS,V13_8_10_DEFAULTS,V13_8_6_DEFAULTS,V13_8_DEFAULTS,V13_7_DEFAULTS,LEGACY_DEFAULTS,settings,currentSettings,grid,engineProfile,legacyEngine,nativeFontEngine,boldFontEngine,arialFontKey,swisBoldEngine,swisFontKey,fontFor,logoKey,jobAssets,logoImageInfo,checkLogoPixels,signature,sameCycle,fitText,proportionalFitEngine,artwork,tagSvg,plan,sheetSvg,pdf,createJob,finishJob,acknowledge,relinkOperation,rebaseData,cancelOperations,moveState,exportMoves,restoreBackup,jobStatus};
+root.NFPrint={BUILD,exactCurveEngine,pdfFontPath,DEFAULTS,V13_8_10_DEFAULTS,V13_8_6_DEFAULTS,V13_8_DEFAULTS,V13_7_DEFAULTS,LEGACY_DEFAULTS,settings,currentSettings,grid,engineProfile,legacyEngine,nativeFontEngine,boldFontEngine,arialFontKey,swisBoldEngine,swisFontKey,fontFor,logoKey,jobAssets,logoImageInfo,checkLogoPixels,signature,samePrintedOrder,sameCycle,fitText,proportionalFitEngine,artwork,tagSvg,plan,jobPlan,sheetSvg,pdf,createJob,finishJob,acknowledge,relinkOperation,rebaseData,cancelOperations,moveState,exportMoves,restoreBackup,jobStatus};
 if(typeof module!=='undefined')module.exports=root.NFPrint;
 })(globalThis);

@@ -55,3 +55,30 @@ dialog.print-modal{width:min(1240px,96vw)}.print-intro{display:flex;justify-cont
 /* v13.5: reprint scheduling */
 .reprint-items{display:grid;gap:8px;max-height:260px;overflow:auto;margin:16px 0}.reprint-items article{padding:12px 14px;border:1px solid #d8e2db;border-radius:9px;background:#f6f9f6}.reprint-items span,.reprint-items small{display:block;margin-top:5px;color:#526659}.reprint-reason{color:#946515!important}.reprint-action{border-color:#c6a567;background:#fff8e9}#reprintForm .field{margin-bottom:14px}.selection-bar{flex-wrap:wrap}@media(max-width:800px){.has-selection main{padding-bottom:270px}}
 .font-status{border:1px solid #d7e4da;background:#f5f9f5;border-radius:10px;padding:12px 14px;margin:14px 0}.font-status p{margin:5px 0;font-size:13px;color:#294f3d}.font-connect{display:grid;gap:12px;margin:14px 0}.font-connect .field{display:grid;gap:6px}.font-connect input[type=file]{font-size:12px;background:#fff}
+.item-design {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #dde1db;
+  border-radius: 8px;
+}
+.item-design [hidden] { display: none; }
+.item-design .material-result { margin: 7px 0; }
+.item-design .design-warning:empty { display: none; }
+.design-swatch input[type="color"] {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 3px;
+  cursor: pointer;
+}
+.design-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  font-size: .82rem;
+}
+.design-toggle input { width: auto; margin: 0; }
+.model-sample-svg { display: block; width: 100%; }
+.model-sample-svg .nametag-svg { display: block; width: 100%; height: auto; }
+.model-guide-thin { display: grid; gap: 5px; max-width: 260px; margin: 12px 0; }
